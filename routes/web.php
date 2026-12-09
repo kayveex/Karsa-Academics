@@ -37,6 +37,8 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'store', 'update', 'destroy']);
         Route::resource('students', StudentController::class)
             ->only(['index', 'store', 'update', 'destroy']);
+        Route::post('students/bulk-import', [StudentController::class, 'bulkImport'])
+            ->name('students.bulk-import');
         Route::resource('teachers', TeacherController::class)
             ->only(['index', 'store', 'update', 'destroy']);
 

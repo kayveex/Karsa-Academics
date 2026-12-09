@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { router, useForm } from '@inertiajs/react';
 import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
@@ -7,6 +7,7 @@ import Pagination from '../../../components/molecules/Pagination';
 
 export default function TeachersIndex({ teachers, users, filters }) {
     const [search, setSearch] = useState(filters?.search || '');
+    const [userSearch, setUserSearch] = useState('');
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
     const [deletingItem, setDeletingItem] = useState(null);
@@ -20,6 +21,7 @@ export default function TeachersIndex({ teachers, users, filters }) {
 
     const openCreateModal = () => {
         setEditingItem(null);
+        setUserSearch('');
         clearErrors();
         reset();
         setData({ user_id: '', teacher_code: '', full_name: '' });
@@ -28,6 +30,7 @@ export default function TeachersIndex({ teachers, users, filters }) {
 
     const openEditModal = (item) => {
         setEditingItem(item);
+        setUserSearch('');
         clearErrors();
         setData({
             user_id: item.user_id || '',
@@ -36,6 +39,23 @@ export default function TeachersIndex({ teachers, users, filters }) {
         });
         setIsFormOpen(true);
     };
+
+    const filteredUsers = useMemo(() => {
+        const q = userSearch.trim().toLowerCase();
+        if (!q) return users;
+        return users.filter(
+            (u) =>
+                u.username.toLowerCase().includes(q) ||
+                (u.full_name || '').toLowerCase().includes(q) ||
+                u.email.toLowerCase().includes(q) ||
+                u.role.toLowerCase().includes(q)
+        );
+    }, [users, userSearch]);
+
+    const selectedUserObj = useMemo(
+        () => users.find((u) => String(u.id) === String(data.user_id)) || null,
+        [users, data.user_id]
+    );
 
     const handleSubmit = (e) => {
         e.preventDefault();
@@ -250,21 +270,112 @@ export default function TeachersIndex({ teachers, users, filters }) {
                     </div>
 
                     <div>
-                        <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
-                            Tautkan ke Akun User <span className="text-xs font-normal text-slate-400">(Opsional)</span>
-                        </label>
-                        <select
-                            value={data.user_id}
-                            onChange={(e) => setData('user_id', e.target.value)}
-                            className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
-                        >
-                            <option value="">-- Tidak ditautkan --</option>
-                            {users.map((u) => (
-                                <option key={u.id} value={u.id}>
-                                    {u.username} ({u.full_name || u.email}) • {u.role}
-                                </option>
-                            ))}
-                        </select>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200">
+                                Tautkan ke Akun User <span className="text-xs font-normal text-slate-400">(Opsional)</span>
+                            </label>
+                            {selectedUserObj && (
+                                <button
+                                    type="button"
+                                    onClick={() => setData('user_id', '')}
+                                    className="text-xs font-semibold text-rose-500 hover:underline"
+                                >
+                                    Lepas Tautan
+                                </button>
+                            )}
+                        </div>
+
+                        {selectedUserObj && (
+                            <div className="mb-2 px-3 py-2 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/60 flex items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <i className="ri-link text-sky-500 shrink-0"></i>
+                                    <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                        @{selectedUserObj.username}
+                                    </span>
+                                    <span className="text-slate-500 dark:text-slate-400 truncate">
+                                        ({selectedUserObj.full_name || selectedUserObj.email})
+                                    </span>
+                                </div>
+                                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 font-semibold capitalize shrink-0">
+                                    {selectedUserObj.role}
+                                </span>
+                            </div>
+                        )}
+
+                        <div className="relative mb-2">
+                            <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                            <input
+                                type="text"
+                                value={userSearch}
+                                onChange={(e) => setUserSearch(e.target.value)}
+                                placeholder="Cari username, nama, email, atau role akun..."
+                                className="w-full pl-9 pr-8 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
+                            />
+                            {userSearch && (
+                                <button
+                                    type="button"
+                                    onClick={() => setUserSearch('')}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                >
+                                    <i className="ri-close-circle-line"></i>
+                                </button>
+                            )}
+                        </div>
+
+                        <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-[#101c22] divide-y divide-slate-100 dark:divide-slate-800">
+                            <button
+                                type="button"
+                                onClick={() => setData('user_id', '')}
+                                className={`w-full px-3.5 py-2 text-left text-xs flex items-center justify-between transition-colors ${
+                                    !data.user_id
+                                        ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold'
+                                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800/60'
+                                }`}
+                            >
+                                <span>-- Tidak ditautkan ke akun --</span>
+                                {!data.user_id && <i className="ri-check-line text-sm"></i>}
+                            </button>
+
+                            {filteredUsers.length === 0 ? (
+                                <div className="px-3.5 py-4 text-center text-xs text-slate-400">
+                                    Akun tidak ditemukan untuk "{userSearch}".
+                                </div>
+                            ) : (
+                                filteredUsers.map((u) => {
+                                    const selected = String(data.user_id) === String(u.id);
+                                    return (
+                                        <button
+                                            key={u.id}
+                                            type="button"
+                                            onClick={() => setData('user_id', u.id)}
+                                            className={`w-full px-3.5 py-2 text-left flex items-center justify-between gap-2 transition-colors ${
+                                                selected
+                                                    ? 'bg-sky-500/10 text-sky-700 dark:text-sky-300'
+                                                    : 'hover:bg-slate-100 dark:hover:bg-slate-800/60 text-slate-800 dark:text-slate-200'
+                                            }`}
+                                        >
+                                            <div className="min-w-0">
+                                                <div className="text-xs font-semibold truncate">
+                                                    @{u.username}{' '}
+                                                    {u.full_name && (
+                                                        <span className="font-normal text-slate-500 dark:text-slate-400">
+                                                            — {u.full_name}
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <div className="text-[11px] text-slate-400 truncate">{u.email}</div>
+                                            </div>
+                                            <div className="flex items-center gap-2 shrink-0">
+                                                <span className="text-[10px] px-2 py-0.5 rounded bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 capitalize font-medium">
+                                                    {u.role}
+                                                </span>
+                                                {selected && <i className="ri-check-line text-sky-500"></i>}
+                                            </div>
+                                        </button>
+                                    );
+                                })
+                            )}
+                        </div>
                         {errors.user_id && <p className="text-xs text-red-500 mt-1">{errors.user_id}</p>}
                     </div>
 
