@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Academic;
 
 use App\Http\Controllers\Controller;
 use App\Models\AssessmentSession;
+use App\Models\Classroom;
 use App\Models\GradeAuditLog;
 use App\Models\Student;
 use App\Models\StudentBehaviorNote;
@@ -22,8 +23,9 @@ class StudentBehaviorNoteController extends Controller
     public function index(Request $request): Response
     {
         $search = trim((string) $request->input('search', ''));
-        $sessionId = $request->input('session_id', '');
-        $behaviorTag = $request->input('behavior_tag', '');
+        $classroomId = (string) $request->input('classroom_id', '');
+        $sessionId = (string) $request->input('session_id', '');
+        $behaviorTag = (string) $request->input('behavior_tag', '');
 
         $notes = StudentBehaviorNote::query()
             ->with([
@@ -42,6 +44,9 @@ class StudentBehaviorNoteController extends Controller
                         });
                 });
             })
+            ->when($classroomId !== '', function ($query) use ($classroomId) {
+                $query->whereHas('assessmentSession', fn ($sq) => $sq->where('classroom_id', $classroomId));
+            })
             ->when($sessionId !== '', fn ($query) => $query->where('assessment_session_id', $sessionId))
             ->when($behaviorTag !== '', fn ($query) => $query->where('behavior_tag', $behaviorTag))
             ->orderByDesc('updated_at')
@@ -51,7 +56,8 @@ class StudentBehaviorNoteController extends Controller
 
         $catatanSessions = AssessmentSession::query()
             ->with([
-                'classroom:id,name',
+                'classroom:id,academic_year_id,name',
+                'classroom.academicYear:id,name,semester',
                 'classroom.students:id,nis,full_name',
                 'subject:id,code,name',
                 'assessmentCategory:id,code,name',
@@ -61,13 +67,35 @@ class StudentBehaviorNoteController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $classrooms = Classroom::query()
+            ->with('academicYear:id,name,semester')
+            ->orderBy('grade_level')
+            ->orderBy('name')
+            ->get(['id', 'academic_year_id', 'name', 'grade_level']);
+
+        $summaryCounts = [
+            'total' => StudentBehaviorNote::count(),
+            'positif' => StudentBehaviorNote::where('behavior_tag', 'POSITIF')->count(),
+            'netral' => StudentBehaviorNote::where('behavior_tag', 'NETRAL')->count(),
+            'perlu_pembinaan' => StudentBehaviorNote::where('behavior_tag', 'PERLU_PEMBINAAN')->count(),
+        ];
+
+        $recordedPairs = StudentBehaviorNote::query()
+            ->get(['assessment_session_id', 'student_id'])
+            ->map(fn ($row) => "{$row->assessment_session_id}:{$row->student_id}")
+            ->values();
+
         return Inertia::render('Academic/BehaviorNotes/Index', [
             'notes' => $notes,
             'sessions' => $catatanSessions,
+            'classrooms' => $classrooms,
             'students' => Student::where('is_active', true)->orderBy('full_name')->get(['id', 'nis', 'full_name']),
             'behaviorTags' => self::BEHAVIOR_TAGS,
+            'summaryCounts' => $summaryCounts,
+            'recordedPairs' => $recordedPairs,
             'filters' => [
                 'search' => $search,
+                'classroom_id' => $classroomId,
                 'session_id' => $sessionId,
                 'behavior_tag' => $behaviorTag,
             ],

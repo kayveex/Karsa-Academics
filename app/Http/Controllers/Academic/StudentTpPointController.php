@@ -74,8 +74,9 @@ class StudentTpPointController extends Controller
             'learningObjectives' => LearningObjective::with('subject:id,code,name')
                 ->orderBy('subject_id')
                 ->orderBy('grade_level')
+                ->orderBy('semester')
                 ->orderBy('code')
-                ->get(['id', 'subject_id', 'grade_level', 'code', 'title']),
+                ->get(['id', 'subject_id', 'grade_level', 'semester', 'code', 'title']),
             'sessions' => AssessmentSession::with(['classroom:id,name', 'subject:id,code'])
                 ->orderByDesc('assessed_at')
                 ->limit(100)

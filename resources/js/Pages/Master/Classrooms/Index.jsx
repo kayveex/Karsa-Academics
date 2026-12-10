@@ -4,8 +4,9 @@ import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
 import DeleteConfirmModal from '../../../components/molecules/DeleteConfirmModal';
 import Pagination from '../../../components/molecules/Pagination';
+import SearchBar from '../../../components/molecules/SearchBar';
 
-export default function ClassroomsIndex({ classrooms, academicYears, students, filters }) {
+export default function ClassroomsIndex({ classrooms, allClassrooms = [], academicYears, students, filters }) {
     const [search, setSearch] = useState(filters?.search || '');
     const [academicYearId, setAcademicYearId] = useState(filters?.academic_year_id || '');
     const [gradeLevel, setGradeLevel] = useState(filters?.grade_level || '');
@@ -14,6 +15,9 @@ export default function ClassroomsIndex({ classrooms, academicYears, students, f
     const [editingItem, setEditingItem] = useState(null);
     const [deletingItem, setDeletingItem] = useState(null);
     const [isDeleting, setIsDeleting] = useState(false);
+
+    // Modal Salin Kelas dari Periode Sebelumnya
+    const [isCopyOpen, setIsCopyOpen] = useState(false);
 
     // Modal Anggota Siswa (classroom_student pivot)
     const [managingClassroom, setManagingClassroom] = useState(null);
@@ -28,6 +32,69 @@ export default function ClassroomsIndex({ classrooms, academicYears, students, f
         name: '',
         grade_level: 10,
     });
+
+    const copyForm = useForm({
+        source_academic_year_id: '',
+        target_academic_year_id: '',
+        classroom_ids: [],
+        copy_students: true,
+    });
+
+    const sourceClassrooms = useMemo(() => {
+        if (!copyForm.data.source_academic_year_id) return [];
+        return allClassrooms.filter(
+            (c) => String(c.academic_year_id) === String(copyForm.data.source_academic_year_id)
+        );
+    }, [allClassrooms, copyForm.data.source_academic_year_id]);
+
+    const openCopyModal = () => {
+        copyForm.clearErrors();
+        const yearWithClasses = academicYears.find((ay) =>
+            allClassrooms.some((c) => Number(c.academic_year_id) === Number(ay.id))
+        ) || academicYears[0];
+        const otherYear = academicYears.find((ay) => ay.id !== yearWithClasses?.id) || academicYears[0];
+
+        const initialSourceId = yearWithClasses?.id || '';
+        const initialIds = allClassrooms
+            .filter((c) => String(c.academic_year_id) === String(initialSourceId))
+            .map((c) => c.id);
+
+        copyForm.setData({
+            source_academic_year_id: initialSourceId,
+            target_academic_year_id: otherYear?.id || '',
+            classroom_ids: initialIds,
+            copy_students: true,
+        });
+        setIsCopyOpen(true);
+    };
+
+    const handleSourceYearChange = (nextSourceId) => {
+        const nextIds = allClassrooms
+            .filter((c) => String(c.academic_year_id) === String(nextSourceId))
+            .map((c) => c.id);
+
+        copyForm.setData((prev) => ({
+            ...prev,
+            source_academic_year_id: nextSourceId,
+            classroom_ids: nextIds,
+        }));
+    };
+
+    const toggleCopyClassroom = (id) => {
+        copyForm.setData(
+            'classroom_ids',
+            copyForm.data.classroom_ids.includes(id)
+                ? copyForm.data.classroom_ids.filter((item) => item !== id)
+                : [...copyForm.data.classroom_ids, id]
+        );
+    };
+
+    const handleCopySubmit = (e) => {
+        e.preventDefault();
+        copyForm.post('/master/classrooms/copy', {
+            onSuccess: () => setIsCopyOpen(false),
+        });
+    };
 
     const openCreateModal = () => {
         setEditingItem(null);
@@ -155,15 +222,28 @@ export default function ClassroomsIndex({ classrooms, academicYears, students, f
                         </div>
                     </div>
 
-                    <button
-                        type="button"
-                        onClick={openCreateModal}
-                        disabled={academicYears.length === 0}
-                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white text-sm font-semibold shadow-sm shadow-sky-500/25 transition-colors shrink-0"
-                    >
-                        <i className="ri-add-line text-lg"></i>
-                        <span>Tambah Kelas</span>
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                        <button
+                            type="button"
+                            onClick={openCopyModal}
+                            disabled={academicYears.length < 2 || allClassrooms.length === 0}
+                            title={academicYears.length < 2 ? 'Butuh minimal 2 periode tahun ajaran/semester' : 'Salin kelas dari periode sebelumnya'}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 disabled:opacity-50 text-sm font-semibold transition-colors"
+                        >
+                            <i className="ri-file-copy-line text-lg"></i>
+                            <span>Salin Kelas</span>
+                        </button>
+
+                        <button
+                            type="button"
+                            onClick={openCreateModal}
+                            disabled={academicYears.length === 0}
+                            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 disabled:opacity-50 text-white text-sm font-semibold shadow-sm shadow-sky-500/25 transition-colors"
+                        >
+                            <i className="ri-add-line text-lg"></i>
+                            <span>Tambah Kelas</span>
+                        </button>
+                    </div>
                 </div>
             </div>
 
@@ -178,24 +258,14 @@ export default function ClassroomsIndex({ classrooms, academicYears, students, f
             <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                     <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
-                        <form onSubmit={handleSearch} className="flex items-center gap-2 w-full sm:w-64">
-                            <div className="relative flex-1">
-                                <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                                <input
-                                    type="text"
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari nama kelas (mis. X-1)..."
-                                    className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
-                                />
-                            </div>
-                            <button
-                                type="submit"
-                                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
-                            >
-                                Cari
-                            </button>
-                        </form>
+                        <SearchBar
+                            value={search}
+                            onChange={setSearch}
+                            syncedValue={filters?.search || ''}
+                            onSearch={(nextSearch) => applyFilter(nextSearch, academicYearId, gradeLevel)}
+                            placeholder="Cari nama kelas atau tahun ajaran..."
+                            className="w-full sm:w-64"
+                        />
 
                         <select
                             value={academicYearId}
@@ -501,6 +571,173 @@ export default function ClassroomsIndex({ classrooms, academicYears, students, f
                 itemName={deletingItem ? deletingItem.name : ''}
                 description="Menghapus kelas akan menghapus penempatan siswa dan sesi penilaian pada kelas ini."
             />
+
+            {/* Copy Classrooms From Previous Period Modal */}
+            <Modal
+                isOpen={isCopyOpen}
+                onClose={() => setIsCopyOpen(false)}
+                title="Salin Data Kelas ke Periode Lain"
+                subtitle="Gandakan daftar kelas (beserta anggota siswanya) misalnya dari Semester Ganjil ke Genap."
+                maxWidth="max-w-xl"
+            >
+                <form onSubmit={handleCopySubmit} className="space-y-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div>
+                            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                                Dari Periode Sumber <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                                value={copyForm.data.source_academic_year_id}
+                                onChange={(e) => handleSourceYearChange(e.target.value)}
+                                className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                                required
+                            >
+                                <option value="">-- Pilih Sumber --</option>
+                                {academicYears.map((ay) => {
+                                    const count = allClassrooms.filter(
+                                        (c) => Number(c.academic_year_id) === Number(ay.id)
+                                    ).length;
+                                    return (
+                                        <option key={ay.id} value={ay.id}>
+                                            {ay.name} ({ay.semester}) • {count} kelas
+                                        </option>
+                                    );
+                                })}
+                            </select>
+                            {copyForm.errors.source_academic_year_id && (
+                                <p className="text-xs text-red-500 mt-1">{copyForm.errors.source_academic_year_id}</p>
+                            )}
+                        </div>
+
+                        <div>
+                            <label className="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">
+                                Ke Periode Tujuan <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                                value={copyForm.data.target_academic_year_id}
+                                onChange={(e) => copyForm.setData('target_academic_year_id', e.target.value)}
+                                className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                                required
+                            >
+                                <option value="">-- Pilih Tujuan --</option>
+                                {academicYears.map((ay) => (
+                                    <option
+                                        key={ay.id}
+                                        value={ay.id}
+                                        disabled={String(ay.id) === String(copyForm.data.source_academic_year_id)}
+                                    >
+                                        {ay.name} ({ay.semester}) {ay.is_active ? '• Aktif' : ''}
+                                    </option>
+                                ))}
+                            </select>
+                            {copyForm.errors.target_academic_year_id && (
+                                <p className="text-xs text-red-500 mt-1">{copyForm.errors.target_academic_year_id}</p>
+                            )}
+                        </div>
+                    </div>
+
+                    <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                Pilih Kelas yang Akan Disalin ({copyForm.data.classroom_ids.length}/{sourceClassrooms.length})
+                            </label>
+                            <div className="flex items-center gap-2 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => copyForm.setData('classroom_ids', sourceClassrooms.map((c) => c.id))}
+                                    className="font-semibold text-sky-500 hover:underline"
+                                >
+                                    Pilih Semua
+                                </button>
+                                <span className="text-slate-300">|</span>
+                                <button
+                                    type="button"
+                                    onClick={() => copyForm.setData('classroom_ids', [])}
+                                    className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                >
+                                    Kosongkan
+                                </button>
+                            </div>
+                        </div>
+
+                        <div className="max-h-52 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 divide-y divide-slate-100 dark:divide-slate-800 bg-slate-50/60 dark:bg-[#101c22]">
+                            {sourceClassrooms.length === 0 ? (
+                                <div className="py-6 text-center text-sm text-slate-400">
+                                    Periode sumber ini belum memiliki kelas.
+                                </div>
+                            ) : (
+                                sourceClassrooms.map((cls) => {
+                                    const checked = copyForm.data.classroom_ids.includes(cls.id);
+                                    return (
+                                        <label
+                                            key={cls.id}
+                                            className={`flex items-center justify-between px-4 py-2.5 cursor-pointer transition-colors ${
+                                                checked
+                                                    ? 'bg-sky-50/70 dark:bg-sky-950/30'
+                                                    : 'hover:bg-slate-100/70 dark:hover:bg-slate-800/40'
+                                            }`}
+                                        >
+                                            <div className="flex items-center gap-3">
+                                                <input
+                                                    type="checkbox"
+                                                    checked={checked}
+                                                    onChange={() => toggleCopyClassroom(cls.id)}
+                                                    className="w-4 h-4 rounded text-sky-500 focus:ring-sky-500"
+                                                />
+                                                <span className="text-sm font-semibold text-slate-900 dark:text-white">
+                                                    {cls.name}
+                                                </span>
+                                                <span className="text-xs text-slate-400">Tingkat {cls.grade_level}</span>
+                                            </div>
+                                            <span className="text-xs font-mono px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                                                {cls.students_count} siswa
+                                            </span>
+                                        </label>
+                                    );
+                                })
+                            )}
+                        </div>
+                        {copyForm.errors.classroom_ids && (
+                            <p className="text-xs text-red-500 mt-1">{copyForm.errors.classroom_ids}</p>
+                        )}
+                    </div>
+
+                    <label className="flex items-center gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 cursor-pointer">
+                        <input
+                            type="checkbox"
+                            checked={copyForm.data.copy_students}
+                            onChange={(e) => copyForm.setData('copy_students', e.target.checked)}
+                            className="w-4 h-4 rounded text-sky-500 focus:ring-sky-500"
+                        />
+                        <div>
+                            <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                                Ikut salin anggota siswa tiap kelas
+                            </div>
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                                Otomatis mendaftarkan siswa yang sama ke kelas baru di periode tujuan.
+                            </div>
+                        </div>
+                    </label>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setIsCopyOpen(false)}
+                            className="px-4 py-2 text-sm font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        >
+                            Batal
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={copyForm.processing || copyForm.data.classroom_ids.length === 0}
+                            className="px-4 py-2 text-sm font-semibold rounded-xl bg-sky-500 hover:bg-sky-600 text-white shadow-sm shadow-sky-500/25 disabled:opacity-50 inline-flex items-center gap-2"
+                        >
+                            {copyForm.processing && <i className="ri-loader-4-line animate-spin"></i>}
+                            <span>Salin {copyForm.data.classroom_ids.length} Kelas</span>
+                        </button>
+                    </div>
+                </form>
+            </Modal>
         </AppLayout>
     );
 }

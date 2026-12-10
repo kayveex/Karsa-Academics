@@ -20,7 +20,8 @@ const MASTER_SYSTEM_ITEMS = [
 
 const ACADEMIC_TRANSACTION_ITEMS = [
     { label: 'Sesi & Komponen', href: '/academic/sessions', icon: 'ri-calendar-check-line' },
-    { label: 'Input Nilai Kognitif', href: '/academic/grades', icon: 'ri-table-line' },
+    { label: 'Input Nilai Kognitif', href: '/academic/grades', icon: 'ri-edit-box-line' },
+    { label: 'Daftar Nilai Siswa', href: '/academic/grade-list', icon: 'ri-table-line' },
     { label: 'Poin TP Siswa', href: '/academic/tp-points', icon: 'ri-award-line' },
     { label: 'Catatan Perilaku', href: '/academic/behavior-notes', icon: 'ri-chat-check-line' },
 ];

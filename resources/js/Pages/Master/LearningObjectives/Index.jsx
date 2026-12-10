@@ -4,11 +4,13 @@ import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
 import DeleteConfirmModal from '../../../components/molecules/DeleteConfirmModal';
 import Pagination from '../../../components/molecules/Pagination';
+import SearchBar from '../../../components/molecules/SearchBar';
 
 export default function LearningObjectivesIndex({ learningObjectives, subjects, filters }) {
     const [search, setSearch] = useState(filters?.search || '');
     const [subjectId, setSubjectId] = useState(filters?.subject_id || '');
     const [gradeLevel, setGradeLevel] = useState(filters?.grade_level || '');
+    const [semester, setSemester] = useState(filters?.semester || '');
 
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
@@ -20,6 +22,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
     const { data, setData, post, put, processing, errors, reset, clearErrors } = useForm({
         subject_id: defaultSubjectId,
         grade_level: 10,
+        semester: 'ganjil',
         code: '',
         title: '',
         description: '',
@@ -32,6 +35,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
         setData({
             subject_id: defaultSubjectId,
             grade_level: 10,
+            semester: semester || 'ganjil',
             code: '',
             title: '',
             description: '',
@@ -45,6 +49,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
         setData({
             subject_id: item.subject_id,
             grade_level: item.grade_level,
+            semester: item.semester || 'ganjil',
             code: item.code,
             title: item.title,
             description: item.description || '',
@@ -68,21 +73,17 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
         }
     };
 
-    const applyFilter = (nextSearch, nextSubject, nextGrade) => {
+    const applyFilter = (nextSearch, nextSubject, nextGrade, nextSemester) => {
         router.get(
             '/master/learning-objectives',
             {
                 search: nextSearch,
                 subject_id: nextSubject,
                 grade_level: nextGrade,
+                semester: nextSemester,
             },
             { preserveState: true, replace: true }
         );
-    };
-
-    const handleSearch = (e) => {
-        e.preventDefault();
-        applyFilter(search, subjectId, gradeLevel);
     };
 
     const handleDelete = () => {
@@ -114,7 +115,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                         <div>
                             <h1 className="text-xl font-bold text-slate-900 dark:text-white">Tujuan Pembelajaran (TP)</h1>
                             <p className="text-sm text-slate-500 dark:text-slate-400">
-                                Kelola kode, judul, dan deskripsi TP per mata pelajaran serta tingkat kelas.
+                                Kelola kode, judul, semester (ganjil/genap), dan deskripsi TP per mata pelajaran & tingkat kelas.
                             </p>
                         </div>
                     </div>
@@ -140,32 +141,35 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
 
             {/* Table Card */}
             <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
-                <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                     <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
-                        <form onSubmit={handleSearch} className="flex items-center gap-2 w-full sm:w-64">
-                            <div className="relative flex-1">
-                                <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                                <input
-                                    type="text"
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari kode atau judul TP..."
-                                    className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
-                                />
-                            </div>
-                            <button
-                                type="submit"
-                                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
-                            >
-                                Cari
-                            </button>
-                        </form>
+                        <SearchBar
+                            value={search}
+                            onChange={setSearch}
+                            syncedValue={filters?.search || ''}
+                            onSearch={(nextSearch) => applyFilter(nextSearch, subjectId, gradeLevel, semester)}
+                            placeholder="Cari kode, judul, atau mapel TP..."
+                            className="w-full sm:w-64"
+                        />
+
+                        <select
+                            value={semester}
+                            onChange={(e) => {
+                                setSemester(e.target.value);
+                                applyFilter(search, subjectId, gradeLevel, e.target.value);
+                            }}
+                            className="px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 outline-none text-slate-700 dark:text-slate-200"
+                        >
+                            <option value="">Semua Semester</option>
+                            <option value="ganjil">Semester Ganjil</option>
+                            <option value="genap">Semester Genap</option>
+                        </select>
 
                         <select
                             value={subjectId}
                             onChange={(e) => {
                                 setSubjectId(e.target.value);
-                                applyFilter(search, e.target.value, gradeLevel);
+                                applyFilter(search, e.target.value, gradeLevel, semester);
                             }}
                             className="px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 outline-none text-slate-700 dark:text-slate-200"
                         >
@@ -181,7 +185,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                             value={gradeLevel}
                             onChange={(e) => {
                                 setGradeLevel(e.target.value);
-                                applyFilter(search, subjectId, e.target.value);
+                                applyFilter(search, subjectId, e.target.value, semester);
                             }}
                             className="px-3.5 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 outline-none text-slate-700 dark:text-slate-200"
                         >
@@ -202,7 +206,7 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                         <thead>
                             <tr className="bg-slate-50/80 dark:bg-[#101c22]/60 text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800">
                                 <th className="py-3.5 px-6">Kode</th>
-                                <th className="py-3.5 px-6">Mapel & Tingkat</th>
+                                <th className="py-3.5 px-6">Mapel, Tingkat & Semester</th>
                                 <th className="py-3.5 px-6">Judul & Deskripsi TP</th>
                                 <th className="py-3.5 px-6">Penggunaan</th>
                                 <th className="py-3.5 px-6 text-right">Aksi</th>
@@ -228,8 +232,19 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                                             <div className="font-semibold text-slate-800 dark:text-slate-200">
                                                 {item.subject?.name || '-'}
                                             </div>
-                                            <div className="text-xs text-slate-400 mt-0.5">
-                                                {item.subject?.code} • Tingkat {item.grade_level}
+                                            <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                                <span className="text-xs text-slate-400">
+                                                    {item.subject?.code} • Kelas {item.grade_level}
+                                                </span>
+                                                <span
+                                                    className={`px-2 py-0.5 rounded-md text-[11px] font-semibold capitalize border ${
+                                                        item.semester === 'ganjil'
+                                                            ? 'bg-sky-50 dark:bg-sky-950/40 text-sky-700 dark:text-sky-300 border-sky-200/70 dark:border-sky-800/50'
+                                                            : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 border-indigo-200/70 dark:border-indigo-800/50'
+                                                    }`}
+                                                >
+                                                    {item.semester}
+                                                </span>
                                             </div>
                                         </td>
                                         <td className="py-4 px-6 max-w-md">
@@ -280,10 +295,10 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                 isOpen={isFormOpen}
                 onClose={() => setIsFormOpen(false)}
                 title={editingItem ? 'Edit Tujuan Pembelajaran' : 'Tambah Tujuan Pembelajaran'}
-                subtitle="Setiap poin keaktifan siswa nantinya akan terikat langsung pada TP ini."
+                subtitle="Setiap poin keaktifan siswa dan kolom Daftar Nilai akan mengikuti semester TP ini."
             >
                 <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                         <div className="sm:col-span-2">
                             <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
                                 Mata Pelajaran <span className="text-red-500">*</span>
@@ -318,6 +333,22 @@ export default function LearningObjectivesIndex({ learningObjectives, subjects, 
                                 required
                             />
                             {errors.grade_level && <p className="text-xs text-red-500 mt-1">{errors.grade_level}</p>}
+                        </div>
+
+                        <div>
+                            <label className="block text-sm font-semibold text-slate-700 dark:text-slate-200 mb-1.5">
+                                Semester <span className="text-red-500">*</span>
+                            </label>
+                            <select
+                                value={data.semester}
+                                onChange={(e) => setData('semester', e.target.value)}
+                                className="w-full px-3.5 py-2.5 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
+                                required
+                            >
+                                <option value="ganjil">Ganjil</option>
+                                <option value="genap">Genap</option>
+                            </select>
+                            {errors.semester && <p className="text-xs text-red-500 mt-1">{errors.semester}</p>}
                         </div>
                     </div>
 

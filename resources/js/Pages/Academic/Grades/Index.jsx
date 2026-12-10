@@ -4,6 +4,7 @@ import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
 import DeleteConfirmModal from '../../../components/molecules/DeleteConfirmModal';
 import ScoreSwitchPanel from '../../../components/molecules/ScoreSwitchPanel';
+import SearchSelect from '../../../components/molecules/SearchSelect';
 
 function splitDateParts(dateStr) {
     if (!dateStr) return { day: '01', month: '01', year: '2026' };
@@ -50,6 +51,8 @@ function getPredikatInfo(score, kkm) {
 
 export default function StudentGradesWorkspace({
     sessions,
+    allSessions = [],
+    selectedSemester = 'all',
     selectedSession,
     students,
     grades,
@@ -111,6 +114,11 @@ export default function StudentGradesWorkspace({
     const [isDeletingComponent, setIsDeletingComponent] = useState(false);
     const [isAuditOpen, setIsAuditOpen] = useState(false);
     const [isNewSessionOpen, setIsNewSessionOpen] = useState(false);
+    const [modalSemesterFilter, setModalSemesterFilter] = useState(
+        selectedSemester !== 'all' ? selectedSemester : 'all'
+    );
+    const [isHeaderCollapsed, setIsHeaderCollapsed] = useState(false);
+    const [pendingNav, setPendingNav] = useState(null);
     const [localNotice, setLocalNotice] = useState(null);
 
     const gridRef = useRef(null);
@@ -124,7 +132,7 @@ export default function StudentGradesWorkspace({
     const newSessionForm = useForm({
         classroom_id: selectedSession?.classroom_id || classrooms[0]?.id || '',
         subject_id: selectedSession?.subject_id || subjects[0]?.id || '',
-        assessment_category_id: '',
+        category_code: 'KOGNITIF',
         learning_objective_id: '',
         teacher_id: teachers[0]?.id || '',
         custom_teacher_name: '',
@@ -186,25 +194,67 @@ export default function StudentGradesWorkspace({
     const scoreMax = meta.score_max > 0 ? Number(meta.score_max) : 100;
     const kkm = meta.kkm >= 0 ? Number(meta.kkm) : 78;
 
-    // Filter TPs matching current session's subject & classroom grade level
+    // All TPs matching current session's subject & grade level (matching semester sorted first)
     const availableTps = useMemo(() => {
         if (!selectedSession) return [];
-        return learningObjectives.filter(
-            (tp) =>
-                Number(tp.subject_id) === Number(selectedSession.subject_id) &&
-                Number(tp.grade_level) === Number(selectedSession.classroom?.grade_level)
-        );
+        const targetSemester = selectedSession.classroom?.academic_year?.semester;
+        return learningObjectives
+            .filter(
+                (tp) =>
+                    Number(tp.subject_id) === Number(selectedSession.subject_id) &&
+                    Number(tp.grade_level) === Number(selectedSession.classroom?.grade_level)
+            )
+            .sort((a, b) => {
+                const aMatch = a.semester === targetSemester ? 0 : 1;
+                const bMatch = b.semester === targetSemester ? 0 : 1;
+                return aMatch - bMatch;
+            });
     }, [learningObjectives, selectedSession]);
 
-    // Filter categories for New Session modal
-    const modalCategories = useMemo(() => {
+    // Filter classrooms & TPs inside New Session modal by modalSemesterFilter
+    const modalClassrooms = useMemo(() => {
+        if (modalSemesterFilter === 'all') return classrooms;
+        return classrooms.filter((c) => c.academic_year?.semester === modalSemesterFilter);
+    }, [classrooms, modalSemesterFilter]);
+
+    const modalTps = useMemo(() => {
         const cls = classrooms.find((c) => String(c.id) === String(newSessionForm.data.classroom_id));
-        return categories.filter((cat) => {
-            const mSub = !newSessionForm.data.subject_id || String(cat.subject_id) === String(newSessionForm.data.subject_id);
-            const mYr = !cls || String(cat.academic_year_id) === String(cls.academic_year_id);
-            return mSub && mYr;
+        const targetSem = cls?.academic_year?.semester || (modalSemesterFilter !== 'all' ? modalSemesterFilter : null);
+        return learningObjectives.filter((tp) => {
+            const mSub = !newSessionForm.data.subject_id || String(tp.subject_id) === String(newSessionForm.data.subject_id);
+            const mGrade = !cls || Number(tp.grade_level) === Number(cls.grade_level);
+            const mSem = !targetSem || !tp.semester || tp.semester === targetSem;
+            return mSub && mGrade && mSem;
         });
-    }, [categories, classrooms, newSessionForm.data.classroom_id, newSessionForm.data.subject_id]);
+    }, [learningObjectives, classrooms, newSessionForm.data.classroom_id, newSessionForm.data.subject_id, modalSemesterFilter]);
+
+    const openQuickSessionModal = (defaultCode = 'KOGNITIF', preferredSemester = null) => {
+        const sem = preferredSemester ?? (selectedSemester !== 'all' ? selectedSemester : 'all');
+        setModalSemesterFilter(sem);
+        const matchingClasses = sem === 'all'
+            ? classrooms
+            : classrooms.filter((c) => c.academic_year?.semester === sem);
+
+        const defaultCls = (selectedSession && matchingClasses.some((c) => c.id === selectedSession.classroom_id))
+            ? selectedSession.classroom_id
+            : (matchingClasses[0]?.id || classrooms[0]?.id || '');
+
+        newSessionForm.setData({
+            classroom_id: defaultCls,
+            subject_id: selectedSession?.subject_id || subjects[0]?.id || '',
+            category_code: defaultCode,
+            learning_objective_id: '',
+            teacher_id: teachers[0]?.id || '',
+            custom_teacher_name: '',
+            assessment_type: defaultCode === 'CATATAN' ? 'Observasi Perilaku' : 'Tugas',
+            assessed_at: todayStr,
+            topic: '',
+            score_max: '100',
+            kkm: '78',
+            session_weight: '1',
+        });
+        setIsNewSessionOpen(true);
+    };
 
     // Compute normalized weighted final score for a student in KOGNITIF mode
     const calculateFinalScore = (studentId) => {
@@ -674,7 +724,8 @@ export default function StudentGradesWorkspace({
         if (!selectedSession) return;
         if (selectedSession.assessment_category?.code === targetCode) return;
 
-        const matchingSession = sessions.find(
+        const pool = allSessions.length > 0 ? allSessions : sessions;
+        const matchingSession = pool.find(
             (s) =>
                 Number(s.classroom_id) === Number(selectedSession.classroom_id) &&
                 Number(s.subject_id) === Number(selectedSession.subject_id) &&
@@ -682,25 +733,14 @@ export default function StudentGradesWorkspace({
         );
 
         if (matchingSession) {
-            router.get('/academic/grades', { session_id: matchingSession.id });
+            router.get('/academic/grades', {
+                session_id: matchingSession.id,
+                semester: selectedSemester,
+            });
             return;
         }
 
-        // Otherwise open quick-create session prefilled for that category mode
-        const matchingCat = categories.find(
-            (cat) =>
-                Number(cat.subject_id) === Number(selectedSession.subject_id) &&
-                Number(cat.academic_year_id) === Number(selectedSession.classroom?.academic_year_id) &&
-                cat.code === targetCode
-        );
-        newSessionForm.setData({
-            ...newSessionForm.data,
-            classroom_id: selectedSession.classroom_id,
-            subject_id: selectedSession.subject_id,
-            assessment_category_id: matchingCat?.id || '',
-            assessment_type: targetCode === 'CATATAN' ? 'Observasi Perilaku' : 'Tugas',
-        });
-        setIsNewSessionOpen(true);
+        openQuickSessionModal(targetCode, selectedSession.classroom?.academic_year?.semester || 'all');
     };
 
     const handleExportCSV = () => {
@@ -756,6 +796,89 @@ export default function StudentGradesWorkspace({
     const totalWeight = components.reduce((acc, c) => acc + Number(c.weight_percentage || 0), 0);
     const totalUnsavedCount = dirtyKeys.size + (metaDirty ? 1 : 0);
 
+    const invalidCellCount = useMemo(() => {
+        if (isCatatan) return 0;
+        let count = 0;
+        (students || []).forEach((s) => {
+            components.forEach((c) => {
+                if (isCellInvalid(s.id, c.id)) count++;
+            });
+        });
+        return count;
+    }, [students, components, draftGradeMap, scoreMax, isCatatan]);
+
+    const sessionOptions = useMemo(
+        () =>
+            (sessions || []).map((s) => ({
+                value: String(s.id),
+                label: `[${s.assessment_category?.code}] ${s.classroom?.name} • ${s.subject?.code} • ${s.assessment_type}`,
+                sublabel: `Semester ${s.classroom?.academic_year?.semester || '-'} • ${String(s.assessed_at).slice(0, 10)}${s.topic ? ` • ${s.topic}` : ''}`,
+            })),
+        [sessions]
+    );
+
+    // Golden Rule #6: Easy reversal (Revert all unsaved drafts back to saved state)
+    const handleRevertDraft = () => {
+        const d = splitDateParts(selectedSession?.assessed_at);
+        setMeta({
+            assessment_type: selectedSession?.assessment_type || 'Tugas',
+            day: d.day,
+            month: d.month,
+            year: d.year,
+            learning_objective_id: selectedSession?.learning_objective_id || '',
+            teacher_id: selectedSession?.teacher_id || '',
+            custom_teacher_name: selectedSession?.custom_teacher_name || '',
+            topic: selectedSession?.topic || '',
+            score_max: Number(selectedSession?.score_max ?? 100),
+            kkm: Number(selectedSession?.kkm ?? 78),
+            session_weight: Number(selectedSession?.session_weight ?? 1),
+        });
+        setMetaDirty(false);
+        setDraftGradeMap(JSON.parse(JSON.stringify(savedGradeMap)));
+        setDraftNoteMap(JSON.parse(JSON.stringify(savedNoteMap)));
+        setDirtyKeys(new Set());
+        setLastInputMethod('manual');
+        showLocalNotice('Seluruh draft yang belum disimpan berhasil dibatalkan.', 'info');
+    };
+
+    // Golden Rule #5: Guard against accidental loss when leaving or switching sessions
+    const navigateWithUnsavedGuard = (url, params) => {
+        if (totalUnsavedCount > 0) {
+            setPendingNav({ url, params });
+            return;
+        }
+        router.get(url, params);
+    };
+
+    useEffect(() => {
+        const handleBeforeUnload = (e) => {
+            if (totalUnsavedCount > 0) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        };
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [totalUnsavedCount]);
+
+    // Golden Rule #2: Global keyboard shortcuts (Ctrl+S to save, Ctrl+Shift+E to toggle Score Switch)
+    const saveAllRef = useRef(null);
+    saveAllRef.current = handleSaveAll;
+
+    useEffect(() => {
+        const handleGlobalKeydown = (e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+                e.preventDefault();
+                saveAllRef.current?.();
+            } else if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'e') {
+                e.preventDefault();
+                setSwitchOpen((prev) => !prev);
+            }
+        };
+        window.addEventListener('keydown', handleGlobalKeydown);
+        return () => window.removeEventListener('keydown', handleGlobalKeydown);
+    }, []);
+
     return (
         <AppLayout
             title="Input Nilai & Score Switch"
@@ -802,26 +925,57 @@ export default function StudentGradesWorkspace({
                             </div>
                         </div>
 
-                        <div className="flex items-center gap-2 flex-1 max-w-md">
-                            <select
-                                value={selectedSession?.id || ''}
-                                onChange={(e) => router.get('/academic/grades', { session_id: e.target.value })}
-                                className="w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 font-medium"
-                            >
-                                {sessions.length === 0 ? (
-                                    <option value="">-- Belum ada sesi --</option>
-                                ) : (
-                                    sessions.map((s) => (
-                                        <option key={s.id} value={s.id}>
-                                            [{s.assessment_category?.code}] {s.classroom?.name} • {s.subject?.code} • {s.assessment_type} ({String(s.assessed_at).slice(0, 10)})
-                                        </option>
-                                    ))
-                                )}
-                            </select>
+                        <div className="flex flex-wrap items-center gap-2 flex-1 max-w-2xl">
+                            {/* Filter Semester Ganjil / Genap */}
+                            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 shrink-0">
+                                {[
+                                    { key: 'all', label: 'Semua' },
+                                    { key: 'ganjil', label: 'Ganjil' },
+                                    { key: 'genap', label: 'Genap' },
+                                ].map((semOpt) => {
+                                    const active = selectedSemester === semOpt.key;
+                                    return (
+                                        <button
+                                            key={semOpt.key}
+                                            type="button"
+                                            onClick={() =>
+                                                navigateWithUnsavedGuard('/academic/grades', { semester: semOpt.key })
+                                            }
+                                            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors ${
+                                                active
+                                                    ? 'bg-sky-500 text-white shadow-xs'
+                                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                            }`}
+                                        >
+                                            {semOpt.label}
+                                        </button>
+                                    );
+                                })}
+                            </div>
+
+                            {/* Searchable Session Picker (Golden Rule #7 & #8) */}
+                            <SearchSelect
+                                options={sessionOptions}
+                                value={selectedSession?.id ? String(selectedSession.id) : ''}
+                                allowEmpty={false}
+                                onChange={(nextId) =>
+                                    navigateWithUnsavedGuard('/academic/grades', {
+                                        session_id: nextId,
+                                        semester: selectedSemester,
+                                    })
+                                }
+                                placeholder={
+                                    sessions.length === 0
+                                        ? `-- Belum ada sesi ${selectedSemester !== 'all' ? `semester ${selectedSemester}` : ''} --`
+                                        : 'Pilih sesi penilaian...'
+                                }
+                                searchPlaceholder="Cari kelas, mapel, jenis, atau tanggal..."
+                                className="flex-1 min-w-[230px]"
+                            />
 
                             <button
                                 type="button"
-                                onClick={() => setIsNewSessionOpen(true)}
+                                onClick={() => openQuickSessionModal('KOGNITIF')}
                                 title="Buat Sesi Baru"
                                 className="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold shrink-0 inline-flex items-center gap-1"
                             >
@@ -832,16 +986,33 @@ export default function StudentGradesWorkspace({
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-                        {totalUnsavedCount > 0 ? (
+                        {invalidCellCount > 0 ? (
+                            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
+                                <i className="ri-error-warning-fill"></i>
+                                <span>{invalidCellCount} Nilai Tidak Valid</span>
+                            </div>
+                        ) : totalUnsavedCount > 0 ? (
                             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                                 <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-ping"></span>
-                                <span>{totalUnsavedCount} Perubahan Belum Disimpan</span>
+                                <span>{totalUnsavedCount} Draft Belum Disimpan</span>
                             </div>
                         ) : (
                             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                 <span>Semua Tersimpan</span>
                             </div>
+                        )}
+
+                        {totalUnsavedCount > 0 && (
+                            <button
+                                type="button"
+                                onClick={handleRevertDraft}
+                                title="Batalkan semua perubahan draft"
+                                className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors inline-flex items-center gap-1.5"
+                            >
+                                <i className="ri-arrow-go-back-line"></i>
+                                <span className="hidden sm:inline">Reset Draft</span>
+                            </button>
                         )}
 
                         <button
@@ -856,7 +1027,8 @@ export default function StudentGradesWorkspace({
                         <button
                             type="button"
                             onClick={handleSaveAll}
-                            disabled={!selectedSession || isSaving}
+                            disabled={!selectedSession || isSaving || invalidCellCount > 0}
+                            title="Simpan Perubahan (Ctrl+S)"
                             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold text-white bg-sky-500 hover:bg-sky-600 shadow-sm shadow-sky-500/25 disabled:opacity-50 transition-colors"
                         >
                             <i className={isSaving ? 'ri-loader-4-line animate-spin' : 'ri-check-line'}></i>
@@ -868,22 +1040,62 @@ export default function StudentGradesWorkspace({
                 {!selectedSession ? (
                     <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 p-10 text-center space-y-3">
                         <i className="ri-calendar-check-line text-5xl text-slate-300 dark:text-slate-600"></i>
-                        <h2 className="text-lg font-bold text-slate-900 dark:text-white">Belum Ada Sesi Penilaian</h2>
+                        <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                            Belum Ada Sesi Penilaian {selectedSemester !== 'all' ? `Semester ${selectedSemester.toUpperCase()}` : ''}
+                        </h2>
                         <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-                            Buat sesi penilaian terlebih dahulu untuk mulai menginput nilai atau menggunakan Excel Score Switch.
+                            Buat sesi penilaian baru untuk semester{' '}
+                            <span className="font-semibold capitalize">
+                                {selectedSemester !== 'all' ? selectedSemester : 'ganjil atau genap'}
+                            </span>{' '}
+                            untuk mulai menginput nilai atau menggunakan Excel Score Switch.
                         </p>
                         <button
                             type="button"
-                            onClick={() => setIsNewSessionOpen(true)}
+                            onClick={() => openQuickSessionModal('KOGNITIF')}
                             className="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-sm font-semibold"
                         >
-                            + Buat Sesi Penilaian
+                            + Buat Sesi {selectedSemester !== 'all' ? `Semester ${selectedSemester}` : 'Penilaian'}
                         </button>
                     </div>
                 ) : (
                     <>
                         {/* HEADER FORM PENILAIAN (2 BARIS + TAB KATEGORI + TOGGLE SWITCH) */}
                         <section className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm p-4 sm:p-5 space-y-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800">
+                                <div className="flex items-center gap-2 min-w-0">
+                                    <span className="inline-flex items-center justify-center w-6 h-6 rounded-lg bg-sky-50 dark:bg-sky-950/50 text-sky-600 dark:text-sky-400 text-xs shrink-0">
+                                        <i className="ri-settings-4-line"></i>
+                                    </span>
+                                    {isHeaderCollapsed ? (
+                                        <p className="text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 truncate">
+                                            <span className="font-bold text-slate-900 dark:text-white">{meta.assessment_type}</span>
+                                            {' • '}
+                                            {selectedSession.subject?.name}
+                                            {' • '}
+                                            Kelas {selectedSession.classroom?.name}
+                                            {' • '}
+                                            Tgl {meta.day}-{meta.month}-{meta.year}
+                                            {meta.topic ? ` • "${meta.topic}"` : ''}
+                                        </p>
+                                    ) : (
+                                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                            Detail &amp; Konfigurasi Sesi Penilaian
+                                        </span>
+                                    )}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setIsHeaderCollapsed((prev) => !prev)}
+                                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition shrink-0"
+                                >
+                                    <i className={isHeaderCollapsed ? 'ri-arrow-down-s-line' : 'ri-arrow-up-s-line'}></i>
+                                    <span>{isHeaderCollapsed ? 'Tampilkan Detail Sesi' : 'Ringkas Header'}</span>
+                                </button>
+                            </div>
+
+                            {!isHeaderCollapsed && (
+                            <>
                             {/* Baris 1 */}
                             <div className="flex flex-wrap items-center gap-2.5 text-sm">
                                 <div className="min-w-[155px]">
@@ -980,7 +1192,7 @@ export default function StudentGradesWorkspace({
                                         <option value="">Tidak Perlu</option>
                                         {availableTps.map((tp) => (
                                             <option key={tp.id} value={tp.id}>
-                                                {tp.code} — {tp.title}
+                                                [{tp.semester === 'genap' ? 'Genap' : 'Ganjil'}] {tp.code} — {tp.title}
                                             </option>
                                         ))}
                                     </select>
@@ -1101,6 +1313,8 @@ export default function StudentGradesWorkspace({
                                     />
                                 </div>
                             </div>
+                            </>
+                            )}
 
                             {/* Tab Kategori Penilaian (Strict 2 Modes: KOGNITIF & CATATAN) + Toggle Score Switch */}
                             <div className="border-t border-slate-100 dark:border-slate-800 pt-3 flex items-center justify-between gap-2 flex-wrap">
@@ -1138,6 +1352,7 @@ export default function StudentGradesWorkspace({
                                 <button
                                     type="button"
                                     onClick={() => setSwitchOpen((prev) => !prev)}
+                                    title="Buka/Tutup panel Score Switch (Ctrl+Shift+E)"
                                     className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition ${
                                         switchOpen
                                             ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
@@ -1148,6 +1363,9 @@ export default function StudentGradesWorkspace({
                                     <span>
                                         {switchOpen ? 'Score Switch: Aktif (Paste Excel)' : 'Score Switch: Aktifkan Paste Excel'}
                                     </span>
+                                    <kbd className="hidden md:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/10 dark:bg-white/10">
+                                        Ctrl+Shift+E
+                                    </kbd>
                                 </button>
                             </div>
                         </section>
@@ -1164,6 +1382,7 @@ export default function StudentGradesWorkspace({
                             pasteText={pasteText}
                             setPasteText={setPasteText}
                             parsedPreview={parsedSwitchPreview}
+                            scoreMax={scoreMax}
                             onApply={handleApplyExcelSwitch}
                             onFillSample={() => {
                                 const sample = visibleStudents.map((_, i) => Math.min(scoreMax, 76 + ((i * 3) % 23)));
@@ -1173,16 +1392,24 @@ export default function StudentGradesWorkspace({
                             isNoteOnly={isCatatan}
                         />
 
-                        {/* RINGKASAN KPI KELAS REAL-TIME */}
+                        {/* RINGKASAN KPI KELAS REAL-TIME (KLIK UNTUK FILTER CEPAT) */}
                         <section className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-                            <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter('ALL')}
+                                className={`text-left bg-white dark:bg-[#18262d] rounded-2xl border p-4 shadow-sm transition cursor-pointer ${
+                                    statusFilter === 'ALL'
+                                        ? 'border-sky-400 dark:border-sky-600 ring-2 ring-sky-500/15'
+                                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                                }`}
+                            >
                                 <div className="flex items-center justify-between">
                                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Rata-rata Kelas</span>
                                     <span className="p-1.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-400">
                                         <i className="ri-line-chart-line"></i>
                                     </span>
                                 </div>
-                                <div className="mt-2 flex items-baseline gap-2">
+                                <div className="mt-2 flex items-baseline gap-2 flex-wrap">
                                     <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
                                         {kpi.isCatatan ? 'N/A' : kpi.avgClass.toFixed(1)}
                                     </span>
@@ -1202,9 +1429,25 @@ export default function StudentGradesWorkspace({
                                         </span>
                                     )}
                                 </div>
-                            </div>
+                                <div className="mt-1 text-[11px] text-slate-400">
+                                    Klik: Tampilkan semua siswa
+                                </div>
+                            </button>
 
-                            <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                            <button
+                                type="button"
+                                disabled={kpi.isCatatan}
+                                onClick={() =>
+                                    !kpi.isCatatan && setStatusFilter((prev) => (prev === 'REMEDIAL' ? 'ALL' : 'REMEDIAL'))
+                                }
+                                className={`text-left bg-white dark:bg-[#18262d] rounded-2xl border p-4 shadow-sm transition ${
+                                    kpi.isCatatan ? 'cursor-default' : 'cursor-pointer'
+                                } ${
+                                    statusFilter === 'REMEDIAL'
+                                        ? 'border-rose-400 dark:border-rose-600 ring-2 ring-rose-500/20'
+                                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                                }`}
+                            >
                                 <div className="flex items-center justify-between">
                                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                                         Ketuntasan (KKM {kkm})
@@ -1213,7 +1456,7 @@ export default function StudentGradesWorkspace({
                                         <i className="ri-checkbox-circle-line"></i>
                                     </span>
                                 </div>
-                                <div className="mt-2 flex items-baseline gap-2">
+                                <div className="mt-2 flex items-baseline gap-2 flex-wrap">
                                     <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
                                         {kpi.isCatatan ? '—' : `${kpi.passRate}%`}
                                     </span>
@@ -1221,7 +1464,12 @@ export default function StudentGradesWorkspace({
                                         {kpi.isCatatan ? 'Penilaian kualitatif' : `${kpi.passed}/${kpi.totalFinals} siswa tuntas`}
                                     </span>
                                 </div>
-                            </div>
+                                {!kpi.isCatatan && (
+                                    <div className="mt-1 text-[11px] text-slate-400">
+                                        {statusFilter === 'REMEDIAL' ? 'Filter aktif: Di bawah KKM' : 'Klik: Filter di bawah KKM'}
+                                    </div>
+                                )}
+                            </button>
 
                             <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
                                 <div className="flex items-center justify-between">
@@ -1236,16 +1484,27 @@ export default function StudentGradesWorkspace({
                                     </span>
                                     <span className="text-xs text-slate-500 dark:text-slate-400">rentang nilai</span>
                                 </div>
+                                <div className="mt-1 text-[11px] text-slate-400">
+                                    Skala maksimal sesi: {scoreMax}
+                                </div>
                             </div>
 
-                            <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 p-4 shadow-sm">
+                            <button
+                                type="button"
+                                onClick={() => setStatusFilter((prev) => (prev === 'INCOMPLETE' ? 'ALL' : 'INCOMPLETE'))}
+                                className={`text-left bg-white dark:bg-[#18262d] rounded-2xl border p-4 shadow-sm transition cursor-pointer ${
+                                    statusFilter === 'INCOMPLETE'
+                                        ? 'border-amber-400 dark:border-amber-600 ring-2 ring-amber-500/20'
+                                        : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700'
+                                }`}
+                            >
                                 <div className="flex items-center justify-between">
                                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">Kelengkapan Input</span>
                                     <span className="p-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                                         <i className="ri-file-list-3-line"></i>
                                     </span>
                                 </div>
-                                <div className="mt-2 flex items-baseline gap-2">
+                                <div className="mt-2 flex items-baseline gap-2 flex-wrap">
                                     <span className="text-2xl font-bold font-mono text-slate-900 dark:text-white">
                                         {kpi.completion}%
                                     </span>
@@ -1253,7 +1512,10 @@ export default function StudentGradesWorkspace({
                                         {kpi.isCatatan ? `${kpi.emptyCount} catatan kosong` : `${kpi.emptyCells} sel kosong`}
                                     </span>
                                 </div>
-                            </div>
+                                <div className="mt-1 text-[11px] text-slate-400">
+                                    {statusFilter === 'INCOMPLETE' ? 'Filter aktif: Belum lengkap' : 'Klik: Filter belum lengkap'}
+                                </div>
+                            </button>
                         </section>
 
                         {/* TOOLBAR TABEL & SPREADSHEET */}
@@ -1267,8 +1529,18 @@ export default function StudentGradesWorkspace({
                                             value={searchQuery}
                                             onChange={(e) => setSearchQuery(e.target.value)}
                                             placeholder="Cari nama atau NIS siswa..."
-                                            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101c22] text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-sky-500/30"
+                                            className="w-full pl-9 pr-8 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#101c22] text-sm text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-sky-500/30"
                                         />
+                                        {searchQuery && (
+                                            <button
+                                                type="button"
+                                                onClick={() => setSearchQuery('')}
+                                                title="Bersihkan pencarian"
+                                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                                            >
+                                                <i className="ri-close-line"></i>
+                                            </button>
+                                        )}
                                     </div>
 
                                     <select
@@ -1281,6 +1553,20 @@ export default function StudentGradesWorkspace({
                                         <option value="INCOMPLETE">Belum Lengkap</option>
                                         <option value="UNSAVED">Belum Disimpan</option>
                                     </select>
+
+                                    {(searchQuery.trim() !== '' || statusFilter !== 'ALL') && (
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSearchQuery('');
+                                                setStatusFilter('ALL');
+                                            }}
+                                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 transition"
+                                        >
+                                            <i className="ri-filter-off-line"></i>
+                                            <span>Reset Filter</span>
+                                        </button>
+                                    )}
                                 </div>
 
                                 <div className="flex flex-wrap items-center gap-2">
@@ -1339,6 +1625,7 @@ export default function StudentGradesWorkspace({
                                         }`}
                                     >
                                         Total Bobot: {totalWeight.toFixed(0)}%
+                                        {Math.round(totalWeight) !== 100 && ' (Idealnya 100%)'}
                                     </span>
                                 </div>
                             )}
@@ -1507,6 +1794,11 @@ export default function StudentGradesWorkspace({
                                                                                 onKeyDown={(e) => handleGridKeydown(e, rowIdx, colIdx)}
                                                                                 className={`w-20 mx-auto block text-center font-mono text-sm py-1.5 px-2 rounded-lg border transition focus:outline-none focus:ring-2 focus:ring-sky-500/25 ${inputClass}`}
                                                                             />
+                                                                            {scoreMax !== 100 && normalized !== null && !cellInvalid && (
+                                                                                <div className="text-[10px] font-mono text-slate-400 mt-0.5 leading-none">
+                                                                                    = {normalized.toFixed(1)}
+                                                                                </div>
+                                                                            )}
                                                                         </td>
                                                                     );
                                                                 })}
@@ -1592,9 +1884,21 @@ export default function StudentGradesWorkspace({
                             </div>
 
                             {/* Table Footer */}
-                            <div className="px-4 py-3 bg-slate-50 dark:bg-[#101c22]/60 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
-                                <div>
-                                    Menampilkan {visibleStudents.length} dari {students.length} siswa ({selectedSession.classroom?.name})
+                            <div className="px-4 py-3 bg-slate-50 dark:bg-[#101c22]/60 border-t border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+                                <div className="flex flex-wrap items-center gap-3">
+                                    <span>
+                                        Menampilkan <strong className="text-slate-700 dark:text-slate-200">{visibleStudents.length}</strong> dari{' '}
+                                        <strong className="text-slate-700 dark:text-slate-200">{students.length}</strong> siswa ({selectedSession.classroom?.name})
+                                    </span>
+                                    <span className="hidden md:inline-flex items-center gap-2 text-[11px] text-slate-400">
+                                        <span>• Pintasan:</span>
+                                        <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">Enter / Panah</kbd>
+                                        <span>navigasi</span>
+                                        <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">Ctrl+V</kbd>
+                                        <span>paste Excel</span>
+                                        <kbd className="px-1.5 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-mono">Ctrl+S</kbd>
+                                        <span>simpan</span>
+                                    </span>
                                 </div>
                                 <div className="flex flex-wrap items-center gap-4">
                                     <span className="flex items-center gap-1.5">
@@ -1611,6 +1915,45 @@ export default function StudentGradesWorkspace({
                                 </div>
                             </div>
                         </section>
+
+                        {/* FLOATING STICKY DRAFT ACTION BAR */}
+                        {totalUnsavedCount > 0 && (
+                            <div className="sticky bottom-4 z-30 flex justify-center pointer-events-none">
+                                <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 backdrop-blur-md text-white shadow-xl border border-slate-700/80 max-w-2xl w-full">
+                                    <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+                                        <span className="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse shrink-0"></span>
+                                        <span>
+                                            <strong>{totalUnsavedCount}</strong> perubahan belum disimpan
+                                        </span>
+                                        {invalidCellCount > 0 && (
+                                            <span className="px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-semibold">
+                                                {invalidCellCount} sel tidak valid
+                                            </span>
+                                        )}
+                                    </div>
+                                    <div className="flex items-center gap-2 ml-auto">
+                                        <button
+                                            type="button"
+                                            onClick={handleRevertDraft}
+                                            disabled={isSaving}
+                                            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition disabled:opacity-50"
+                                        >
+                                            <i className="ri-arrow-go-back-line mr-1"></i>
+                                            Reset Draft
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={handleSaveAll}
+                                            disabled={isSaving || invalidCellCount > 0}
+                                            className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow-sm transition disabled:opacity-50"
+                                        >
+                                            <i className="ri-save-3-line"></i>
+                                            <span>{isSaving ? 'Menyimpan...' : 'Simpan (Ctrl+S)'}</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
                     </>
                 )}
             </div>
@@ -1749,7 +2092,7 @@ export default function StudentGradesWorkspace({
                 isOpen={isNewSessionOpen}
                 onClose={() => setIsNewSessionOpen(false)}
                 title="Buat Sesi Penilaian Baru"
-                subtitle="Buat sesi KOGNITIF atau CATATAN baru langsung dari lembar kerja."
+                subtitle="Buat sesi KOGNITIF atau CATATAN untuk semester ganjil maupun genap."
                 maxWidth="max-w-lg"
             >
                 <form
@@ -1761,6 +2104,40 @@ export default function StudentGradesWorkspace({
                     }}
                     className="space-y-4"
                 >
+                    <div>
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
+                            Filter Semester Kelas
+                        </label>
+                        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-slate-100 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700">
+                            {[
+                                { key: 'all', label: 'Semua' },
+                                { key: 'ganjil', label: 'Ganjil' },
+                                { key: 'genap', label: 'Genap' },
+                            ].map((opt) => (
+                                <button
+                                    key={opt.key}
+                                    type="button"
+                                    onClick={() => {
+                                        setModalSemesterFilter(opt.key);
+                                        const matched = opt.key === 'all'
+                                            ? classrooms
+                                            : classrooms.filter((c) => c.academic_year?.semester === opt.key);
+                                        if (matched.length > 0) {
+                                            newSessionForm.setData('classroom_id', matched[0].id);
+                                        }
+                                    }}
+                                    className={`py-1.5 rounded-lg text-xs font-bold transition-colors ${
+                                        modalSemesterFilter === opt.key
+                                            ? 'bg-sky-500 text-white shadow-xs'
+                                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                    }`}
+                                >
+                                    {opt.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
                             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kelas</label>
@@ -1771,10 +2148,17 @@ export default function StudentGradesWorkspace({
                                 required
                             >
                                 <option value="">-- Pilih Kelas --</option>
-                                {classrooms.map((c) => (
-                                    <option key={c.id} value={c.id}>{c.name}</option>
+                                {modalClassrooms.map((c) => (
+                                    <option key={c.id} value={c.id}>
+                                        {c.name} (TA {c.academic_year?.name} • {c.academic_year?.semester})
+                                    </option>
                                 ))}
                             </select>
+                            {modalClassrooms.length === 0 && (
+                                <p className="text-[11px] text-amber-500 mt-1">
+                                    Belum ada kelas di semester {modalSemesterFilter}. Buat kelas di Master → Data Kelas.
+                                </p>
+                            )}
                         </div>
                         <div>
                             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Mata Pelajaran</label>
@@ -1794,17 +2178,15 @@ export default function StudentGradesWorkspace({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
-                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Kategori</label>
+                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Mode Kategori</label>
                             <select
-                                value={newSessionForm.data.assessment_category_id}
-                                onChange={(e) => newSessionForm.setData('assessment_category_id', e.target.value)}
+                                value={newSessionForm.data.category_code}
+                                onChange={(e) => newSessionForm.setData('category_code', e.target.value)}
                                 className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
                                 required
                             >
-                                <option value="">-- Pilih Kategori --</option>
-                                {modalCategories.map((cat) => (
-                                    <option key={cat.id} value={cat.id}>[{cat.code}] {cat.name}</option>
-                                ))}
+                                <option value="KOGNITIF">[KOGNITIF] Nilai Angka (100%)</option>
+                                <option value="CATATAN">[CATATAN] Observasi Perilaku (0%)</option>
                             </select>
                         </div>
                         <div>
@@ -1824,6 +2206,23 @@ export default function StudentGradesWorkspace({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div>
+                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                                Tujuan Pembelajaran (TP)
+                            </label>
+                            <select
+                                value={newSessionForm.data.learning_objective_id}
+                                onChange={(e) => newSessionForm.setData('learning_objective_id', e.target.value)}
+                                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                            >
+                                <option value="">Tidak Perlu</option>
+                                {modalTps.map((tp) => (
+                                    <option key={tp.id} value={tp.id}>
+                                        [{tp.semester}] {tp.code} — {tp.title}
+                                    </option>
+                                ))}
+                            </select>
+                        </div>
+                        <div>
                             <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Tanggal</label>
                             <input
                                 type="date"
@@ -1833,16 +2232,17 @@ export default function StudentGradesWorkspace({
                                 required
                             />
                         </div>
-                        <div>
-                            <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Materi (Opsional)</label>
-                            <input
-                                type="text"
-                                value={newSessionForm.data.topic}
-                                onChange={(e) => newSessionForm.setData('topic', e.target.value)}
-                                placeholder="Topik pembelajaran..."
-                                className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
-                            />
-                        </div>
+                    </div>
+
+                    <div>
+                        <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Materi (Opsional)</label>
+                        <input
+                            type="text"
+                            value={newSessionForm.data.topic}
+                            onChange={(e) => newSessionForm.setData('topic', e.target.value)}
+                            placeholder="Topik pembelajaran..."
+                            className="w-full px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                        />
                     </div>
 
                     <div className="flex justify-end gap-2 pt-2">
@@ -1927,6 +2327,46 @@ export default function StudentGradesWorkspace({
                 itemName={deletingComponent ? `kolom "${deletingComponent.title}"` : ''}
                 description="Seluruh nilai siswa yang sudah tersimpan pada kolom ini akan ikut terhapus permanen."
             />
+
+            {/* MODAL: KONFIRMASI PERUBAHAN BELUM DISIMPAN */}
+            <Modal
+                isOpen={Boolean(pendingNav)}
+                onClose={() => setPendingNav(null)}
+                title="Perubahan Belum Disimpan"
+                subtitle="Anda memiliki perubahan nilai atau metadata sesi yang masih berstatus draft."
+                maxWidth="max-w-md"
+            >
+                <div className="space-y-4">
+                    <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 text-xs sm:text-sm text-amber-800 dark:text-amber-300 flex items-start gap-2.5">
+                        <i className="ri-error-warning-line text-lg shrink-0 mt-0.5"></i>
+                        <span>
+                            Terdapat <strong>{totalUnsavedCount}</strong> perubahan belum disimpan. Jika berpindah sesi atau semester sekarang, seluruh draft tersebut akan hilang.
+                        </span>
+                    </div>
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                            type="button"
+                            onClick={() => setPendingNav(null)}
+                            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
+                        >
+                            Tetap di Sini
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                const navTarget = pendingNav;
+                                setPendingNav(null);
+                                if (navTarget) {
+                                    router.get(navTarget.url, navTarget.params);
+                                }
+                            }}
+                            className="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-rose-500 hover:bg-rose-600 text-white"
+                        >
+                            Buang Perubahan &amp; Pindah
+                        </button>
+                    </div>
+                </div>
+            </Modal>
         </AppLayout>
     );
 }

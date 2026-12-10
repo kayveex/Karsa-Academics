@@ -20,8 +20,10 @@ class AcademicYearController extends Controller
         $academicYears = AcademicYear::query()
             ->withCount(['classrooms', 'assessmentCategories'])
             ->when($search !== '', function ($query) use ($search) {
-                $query->where('name', 'like', "%{$search}%")
-                    ->orWhere('semester', 'like', "%{$search}%");
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('name', 'like', "%{$search}%")
+                        ->orWhere('semester', 'like', "%{$search}%");
+                });
             })
             ->orderByDesc('is_active')
             ->orderByDesc('name')

@@ -3,6 +3,7 @@
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Academic\AssessmentSessionController;
 use App\Http\Controllers\Academic\GradeAuditLogController;
+use App\Http\Controllers\Academic\GradeListController;
 use App\Http\Controllers\Academic\StudentBehaviorNoteController;
 use App\Http\Controllers\Academic\StudentGradeController;
 use App\Http\Controllers\Academic\StudentTpPointController;
@@ -44,6 +45,8 @@ Route::middleware('auth')->group(function () {
 
         Route::resource('classrooms', ClassroomController::class)
             ->only(['index', 'store', 'update', 'destroy']);
+        Route::post('classrooms/copy', [ClassroomController::class, 'copyFromYear'])
+            ->name('classrooms.copy');
         Route::put('classrooms/{classroom}/students', [ClassroomController::class, 'syncStudents'])
             ->name('classrooms.students.sync');
 
@@ -64,6 +67,9 @@ Route::middleware('auth')->group(function () {
             ->name('components.update');
         Route::delete('components/{component}', [AssessmentSessionController::class, 'destroyComponent'])
             ->name('components.destroy');
+
+        Route::get('grade-list', [GradeListController::class, 'index'])
+            ->name('grade-list.index');
 
         Route::get('grades', [StudentGradeController::class, 'index'])
             ->name('grades.index');

@@ -34,13 +34,15 @@ class AssessmentSessionController extends Controller
         $classroomId = $request->input('classroom_id', '');
         $subjectId = $request->input('subject_id', '');
         $categoryCode = $request->input('category_code', '');
+        $semester = $request->input('semester', '');
 
         $sessions = AssessmentSession::query()
             ->with([
                 'classroom:id,name,grade_level,academic_year_id',
+                'classroom.academicYear:id,name,semester',
                 'subject:id,code,name',
                 'assessmentCategory:id,code,name,input_type',
-                'learningObjective:id,code,title,subject_id,grade_level',
+                'learningObjective:id,code,title,subject_id,grade_level,semester',
                 'teacher:id,teacher_code,full_name',
                 'components' => fn ($q) => $q->orderBy('sort_order')->orderBy('id'),
             ])
@@ -56,6 +58,9 @@ class AssessmentSessionController extends Controller
             ->when($subjectId !== '', fn ($query) => $query->where('subject_id', $subjectId))
             ->when($categoryCode !== '', function ($query) use ($categoryCode) {
                 $query->whereHas('assessmentCategory', fn ($q) => $q->where('code', $categoryCode));
+            })
+            ->when(in_array($semester, ['ganjil', 'genap'], true), function ($query) use ($semester) {
+                $query->whereHas('classroom.academicYear', fn ($q) => $q->where('semester', $semester));
             })
             ->orderByDesc('assessed_at')
             ->orderByDesc('id')
@@ -75,8 +80,9 @@ class AssessmentSessionController extends Controller
                 ->get(['id', 'subject_id', 'academic_year_id', 'code', 'name', 'input_type']),
             'learningObjectives' => LearningObjective::orderBy('subject_id')
                 ->orderBy('grade_level')
+                ->orderBy('semester')
                 ->orderBy('code')
-                ->get(['id', 'subject_id', 'grade_level', 'code', 'title']),
+                ->get(['id', 'subject_id', 'grade_level', 'semester', 'code', 'title']),
             'teachers' => Teacher::orderBy('full_name')->get(['id', 'teacher_code', 'full_name']),
             'assessmentTypes' => self::ASSESSMENT_TYPES,
             'filters' => [
@@ -84,6 +90,7 @@ class AssessmentSessionController extends Controller
                 'classroom_id' => $classroomId,
                 'subject_id' => $subjectId,
                 'category_code' => $categoryCode,
+                'semester' => $semester,
             ],
         ]);
     }

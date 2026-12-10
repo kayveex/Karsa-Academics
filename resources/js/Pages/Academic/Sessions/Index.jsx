@@ -4,6 +4,7 @@ import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
 import DeleteConfirmModal from '../../../components/molecules/DeleteConfirmModal';
 import Pagination from '../../../components/molecules/Pagination';
+import SearchBar from '../../../components/molecules/SearchBar';
 
 export default function AssessmentSessionsIndex({
     sessions,
@@ -19,6 +20,7 @@ export default function AssessmentSessionsIndex({
     const [classroomId, setClassroomId] = useState(filters?.classroom_id || '');
     const [subjectId, setSubjectId] = useState(filters?.subject_id || '');
     const [categoryCode, setCategoryCode] = useState(filters?.category_code || '');
+    const [semester, setSemester] = useState(filters?.semester || '');
 
     const [isFormOpen, setIsFormOpen] = useState(false);
     const [editingItem, setEditingItem] = useState(null);
@@ -64,13 +66,15 @@ export default function AssessmentSessionsIndex({
         });
     }, [categories, classrooms, data.classroom_id, data.subject_id]);
 
-    // Filter TP matching selected subject & classroom grade_level
+    // Filter TP matching selected subject, classroom grade_level, & academic year semester
     const availableTps = useMemo(() => {
         const selectedClass = classrooms.find((c) => String(c.id) === String(data.classroom_id));
+        const targetSemester = selectedClass?.academic_year?.semester;
         return learningObjectives.filter((tp) => {
             const matchSubject = !data.subject_id || String(tp.subject_id) === String(data.subject_id);
             const matchGrade = !selectedClass || Number(tp.grade_level) === Number(selectedClass.grade_level);
-            return matchSubject && matchGrade;
+            const matchSemester = !targetSemester || !tp.semester || tp.semester === targetSemester;
+            return matchSubject && matchGrade && matchSemester;
         });
     }, [learningObjectives, classrooms, data.classroom_id, data.subject_id]);
 
@@ -197,7 +201,7 @@ export default function AssessmentSessionsIndex({
         });
     };
 
-    const applyFilter = (nextSearch, nextClass, nextSub, nextCat) => {
+    const applyFilter = (nextSearch, nextClass, nextSub, nextCat, nextSem = semester) => {
         router.get(
             '/academic/sessions',
             {
@@ -205,6 +209,7 @@ export default function AssessmentSessionsIndex({
                 classroom_id: nextClass,
                 subject_id: nextSub,
                 category_code: nextCat,
+                semester: nextSem,
             },
             { preserveState: true, replace: true }
         );
@@ -269,42 +274,41 @@ export default function AssessmentSessionsIndex({
             <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                     <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5 flex-1">
-                        <form
-                            onSubmit={(e) => {
-                                e.preventDefault();
-                                applyFilter(search, classroomId, subjectId, categoryCode);
+                        <SearchBar
+                            value={search}
+                            onChange={setSearch}
+                            syncedValue={filters?.search || ''}
+                            onSearch={(nextSearch) => applyFilter(nextSearch, classroomId, subjectId, categoryCode, semester)}
+                            placeholder="Cari materi / jenis / guru..."
+                            className="w-full sm:w-64"
+                        />
+
+                        <select
+                            value={semester}
+                            onChange={(e) => {
+                                setSemester(e.target.value);
+                                applyFilter(search, classroomId, subjectId, categoryCode, e.target.value);
                             }}
-                            className="flex items-center gap-2 w-full sm:w-64"
+                            className="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                         >
-                            <div className="relative flex-1">
-                                <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                                <input
-                                    type="text"
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                    placeholder="Cari materi / jenis / guru..."
-                                    className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 outline-none text-slate-900 dark:text-white"
-                                />
-                            </div>
-                            <button
-                                type="submit"
-                                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
-                            >
-                                Cari
-                            </button>
-                        </form>
+                            <option value="">Semua Semester</option>
+                            <option value="ganjil">Ganjil</option>
+                            <option value="genap">Genap</option>
+                        </select>
 
                         <select
                             value={classroomId}
                             onChange={(e) => {
                                 setClassroomId(e.target.value);
-                                applyFilter(search, e.target.value, subjectId, categoryCode);
+                                applyFilter(search, e.target.value, subjectId, categoryCode, semester);
                             }}
                             className="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                         >
                             <option value="">Semua Kelas</option>
                             {classrooms.map((c) => (
-                                <option key={c.id} value={c.id}>{c.name}</option>
+                                <option key={c.id} value={c.id}>
+                                    {c.name} ({c.academic_year?.semester})
+                                </option>
                             ))}
                         </select>
 
@@ -312,7 +316,7 @@ export default function AssessmentSessionsIndex({
                             value={subjectId}
                             onChange={(e) => {
                                 setSubjectId(e.target.value);
-                                applyFilter(search, classroomId, e.target.value, categoryCode);
+                                applyFilter(search, classroomId, e.target.value, categoryCode, semester);
                             }}
                             className="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                         >
@@ -326,7 +330,7 @@ export default function AssessmentSessionsIndex({
                             value={categoryCode}
                             onChange={(e) => {
                                 setCategoryCode(e.target.value);
-                                applyFilter(search, classroomId, subjectId, e.target.value);
+                                applyFilter(search, classroomId, subjectId, e.target.value, semester);
                             }}
                             className="px-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200"
                         >

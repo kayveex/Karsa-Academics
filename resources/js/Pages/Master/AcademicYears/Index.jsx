@@ -4,6 +4,7 @@ import AppLayout from '../../../Layouts/AppLayout';
 import Modal from '../../../components/molecules/Modal';
 import DeleteConfirmModal from '../../../components/molecules/DeleteConfirmModal';
 import Pagination from '../../../components/molecules/Pagination';
+import SearchBar from '../../../components/molecules/SearchBar';
 
 export default function AcademicYearsIndex({ academicYears, filters }) {
     const [search, setSearch] = useState(filters?.search || '');
@@ -53,9 +54,8 @@ export default function AcademicYearsIndex({ academicYears, filters }) {
         }
     };
 
-    const handleSearch = (e) => {
-        e.preventDefault();
-        router.get('/master/academic-years', { search }, { preserveState: true, replace: true });
+    const applySearch = (nextSearch) => {
+        router.get('/master/academic-years', { search: nextSearch }, { preserveState: true, replace: true });
     };
 
     const handleDelete = () => {
@@ -106,24 +106,13 @@ export default function AcademicYearsIndex({ academicYears, filters }) {
             {/* Table Card */}
             <div className="bg-white dark:bg-[#18262d] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
                 <div className="p-4 sm:p-6 border-b border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <form onSubmit={handleSearch} className="flex items-center gap-2 w-full sm:max-w-sm">
-                        <div className="relative flex-1">
-                            <i className="ri-search-line absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
-                            <input
-                                type="text"
-                                value={search}
-                                onChange={(e) => setSearch(e.target.value)}
-                                placeholder="Cari tahun ajaran (mis. 2026/2027)..."
-                                className="w-full pl-9 pr-3 py-2 text-sm rounded-xl bg-slate-50 dark:bg-[#101c22] border border-slate-200 dark:border-slate-700 focus:ring-2 focus:ring-sky-500/40 focus:border-sky-500 outline-none text-slate-900 dark:text-white"
-                            />
-                        </div>
-                        <button
-                            type="submit"
-                            className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-sm font-medium transition-colors"
-                        >
-                            Cari
-                        </button>
-                    </form>
+                    <SearchBar
+                        value={search}
+                        onChange={setSearch}
+                        syncedValue={filters?.search || ''}
+                        onSearch={applySearch}
+                        placeholder="Cari tahun ajaran atau semester..."
+                    />
 
                     <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
                         Total: <span className="font-bold text-slate-800 dark:text-white">{academicYears.total}</span> periode

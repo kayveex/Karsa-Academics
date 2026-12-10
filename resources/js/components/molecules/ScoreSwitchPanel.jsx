@@ -9,12 +9,28 @@ export default function ScoreSwitchPanel({
     pasteText,
     setPasteText,
     parsedPreview,
+    scoreMax = 100,
     onApply,
     onFillSample,
     onClear,
     isNoteOnly,
 }) {
     if (!isOpen) return null;
+
+    let validCellCount = 0;
+    let invalidCellCount = 0;
+
+    parsedPreview.forEach(({ values }) => {
+        values.forEach((val, offset) => {
+            const targetComp = components[targetComponentIdx + offset];
+            if (!targetComp || val === null || Number.isNaN(val)) return;
+            if (val < 0 || val > scoreMax) {
+                invalidCellCount++;
+            } else {
+                validCellCount++;
+            }
+        });
+    });
 
     return (
         <section className="bg-slate-900 dark:bg-[#0d171d] text-white rounded-2xl border border-sky-500/40 shadow-xl p-4 sm:p-5 space-y-4">
@@ -37,8 +53,8 @@ export default function ScoreSwitchPanel({
                             <kbd className="px-1.5 py-0.5 bg-slate-800 border border-slate-700 rounded font-mono text-[11px]">
                                 Ctrl+V
                             </kbd>{' '}
-                            di kotak di bawah. Mendukung format angka saja per baris maupun pasangan{' '}
-                            <code className="text-emerald-300">NIS [Tab] Nilai</code>.
+                            di kotak di bawah. Mendukung angka saja per baris maupun pasangan{' '}
+                            <code className="text-emerald-300">NIS [Tab] Nilai</code> (rentang valid 0–{scoreMax}).
                         </p>
                     </div>
                 </div>
@@ -91,13 +107,18 @@ export default function ScoreSwitchPanel({
                         </select>
                     </div>
 
-                    <div className="flex items-center justify-between text-xs text-slate-300 pt-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300 pt-1">
                         <span>Status Preview:</span>
-                        <span className="font-mono font-semibold text-emerald-300">
-                            {pasteText.trim()
-                                ? `${parsedPreview.length} baris siswa terdeteksi`
-                                : 'Menunggu data paste...'}
-                        </span>
+                        <div className="flex items-center gap-2 font-mono font-semibold">
+                            <span className="text-emerald-300">
+                                {pasteText.trim()
+                                    ? `${parsedPreview.length} siswa • ${validCellCount} sel`
+                                    : 'Menunggu paste...'}
+                            </span>
+                            {invalidCellCount > 0 && (
+                                <span className="text-rose-400">({invalidCellCount} invalid)</span>
+                            )}
+                        </div>
                     </div>
                 </div>
 
@@ -138,17 +159,30 @@ export default function ScoreSwitchPanel({
                                     Tidak ada baris yang cocok dengan daftar NIS / siswa tampil.
                                 </div>
                             ) : (
-                                parsedPreview.slice(0, 4).map((item) => (
-                                    <div
-                                        key={item.student.id}
-                                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-slate-900 border border-slate-700"
-                                    >
-                                        <span className="truncate text-slate-200">{item.student.full_name}</span>
-                                        <span className="font-bold text-emerald-300 shrink-0">
-                                            {item.values.map((v) => (v === null || Number.isNaN(v) ? '—' : v)).join(' | ')}
-                                        </span>
-                                    </div>
-                                ))
+                                parsedPreview.slice(0, 4).map((item) => {
+                                    const hasOutOfRange = item.values.some(
+                                        (v) => v !== null && !Number.isNaN(v) && (v < 0 || v > scoreMax)
+                                    );
+                                    return (
+                                        <div
+                                            key={item.student.id}
+                                            className={`flex items-center justify-between gap-2 px-2 py-1 rounded border ${
+                                                hasOutOfRange
+                                                    ? 'bg-rose-950/60 border-rose-700/80'
+                                                    : 'bg-slate-900 border-slate-700'
+                                            }`}
+                                        >
+                                            <span className="truncate text-slate-200">{item.student.full_name}</span>
+                                            <span
+                                                className={`font-bold shrink-0 ${
+                                                    hasOutOfRange ? 'text-rose-300' : 'text-emerald-300'
+                                                }`}
+                                            >
+                                                {item.values.map((v) => (v === null || Number.isNaN(v) ? '—' : v)).join(' | ')}
+                                            </span>
+                                        </div>
+                                    );
+                                })
                             )}
                         </div>
                     </div>
@@ -157,10 +191,10 @@ export default function ScoreSwitchPanel({
                         <button
                             type="button"
                             onClick={onApply}
-                            disabled={isNoteOnly || components.length === 0}
+                            disabled={isNoteOnly || components.length === 0 || (validCellCount === 0 && invalidCellCount === 0)}
                             className="w-full py-2.5 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-white font-bold text-xs sm:text-sm shadow-md transition-colors"
                         >
-                            Terapkan ke Tabel Nilai
+                            {validCellCount > 0 ? `Terapkan ${validCellCount} Nilai ke Tabel` : 'Terapkan ke Tabel Nilai'}
                         </button>
                         <button
                             type="button"

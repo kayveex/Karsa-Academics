@@ -26,7 +26,16 @@ class AssessmentCategoryController extends Controller
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('code', 'like', "%{$search}%");
+                        ->orWhere('code', 'like', "%{$search}%")
+                        ->orWhere('input_type', 'like', "%{$search}%")
+                        ->orWhereHas('subject', function ($sq) use ($search) {
+                            $sq->where('code', 'like', "%{$search}%")
+                                ->orWhere('name', 'like', "%{$search}%");
+                        })
+                        ->orWhereHas('academicYear', function ($aq) use ($search) {
+                            $aq->where('name', 'like', "%{$search}%")
+                                ->orWhere('semester', 'like', "%{$search}%");
+                        });
                 });
             })
             ->when($subjectId !== '', fn ($query) => $query->where('subject_id', $subjectId))

@@ -19,8 +19,10 @@ class SubjectController extends Controller
         $subjects = Subject::query()
             ->withCount(['learningObjectives', 'assessmentSessions'])
             ->when($search !== '', function ($query) use ($search) {
-                $query->where('code', 'like', "%{$search}%")
-                    ->orWhere('name', 'like', "%{$search}%");
+                $query->where(function ($sub) use ($search) {
+                    $sub->where('code', 'like', "%{$search}%")
+                        ->orWhere('name', 'like', "%{$search}%");
+                });
             })
             ->orderBy('code')
             ->paginate(10)

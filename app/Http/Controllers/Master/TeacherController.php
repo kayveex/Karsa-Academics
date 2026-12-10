@@ -23,7 +23,11 @@ class TeacherController extends Controller
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('teacher_code', 'like', "%{$search}%")
-                        ->orWhere('full_name', 'like', "%{$search}%");
+                        ->orWhere('full_name', 'like', "%{$search}%")
+                        ->orWhereHas('user', function ($uq) use ($search) {
+                            $uq->where('username', 'like', "%{$search}%")
+                                ->orWhere('email', 'like', "%{$search}%");
+                        });
                 });
             })
             ->orderBy('full_name')

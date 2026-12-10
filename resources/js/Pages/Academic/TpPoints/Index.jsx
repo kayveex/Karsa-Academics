@@ -246,7 +246,7 @@ export default function StudentTpPointsIndex({
                             <option value="">Semua TP</option>
                             {learningObjectives.map((tp) => (
                                 <option key={tp.id} value={tp.id}>
-                                    {tp.subject?.code} • {tp.code}: {tp.title}
+                                    {tp.subject?.code} ({tp.semester || 'ganjil'}) • {tp.code}: {tp.title}
                                 </option>
                             ))}
                         </select>

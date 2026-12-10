@@ -40,10 +40,21 @@ class StudentGradeController extends Controller
             ->orderByDesc('id')
             ->get();
 
+        $requestedSemester = $request->input('semester');
+        if (! in_array($requestedSemester, ['all', 'ganjil', 'genap'], true)) {
+            $requestedSemester = 'all';
+        }
+
+        $filteredSessions = $requestedSemester === 'all'
+            ? $allSessions
+            : $allSessions->filter(
+                fn ($s) => $s->classroom?->academicYear?->semester === $requestedSemester
+            )->values();
+
         $selectedSessionId = $request->input('session_id');
         $selectedSession = $selectedSessionId
             ? $allSessions->firstWhere('id', (int) $selectedSessionId)
-            : ($allSessions->first(fn ($s) => $s->assessmentCategory?->code === 'KOGNITIF') ?? $allSessions->first());
+            : ($filteredSessions->first(fn ($s) => $s->assessmentCategory?->code === 'KOGNITIF') ?? $filteredSessions->first());
 
         $students = collect();
         $grades = collect();
@@ -78,7 +89,9 @@ class StudentGradeController extends Controller
             ->get();
 
         return Inertia::render('Academic/Grades/Index', [
-            'sessions' => $allSessions,
+            'sessions' => $filteredSessions,
+            'allSessions' => $allSessions,
+            'selectedSemester' => $requestedSemester,
             'selectedSession' => $selectedSession,
             'students' => $students,
             'grades' => $grades,
@@ -95,8 +108,9 @@ class StudentGradeController extends Controller
                 ->get(['id', 'subject_id', 'academic_year_id', 'code', 'name', 'input_type', 'rapor_weight']),
             'learningObjectives' => LearningObjective::orderBy('subject_id')
                 ->orderBy('grade_level')
+                ->orderBy('semester')
                 ->orderBy('code')
-                ->get(['id', 'subject_id', 'grade_level', 'code', 'title']),
+                ->get(['id', 'subject_id', 'grade_level', 'semester', 'code', 'title']),
             'teachers' => Teacher::orderBy('full_name')->get(['id', 'teacher_code', 'full_name']),
             'assessmentTypes' => AssessmentSessionController::ASSESSMENT_TYPES,
         ]);
@@ -363,7 +377,8 @@ class StudentGradeController extends Controller
         $validated = $request->validate([
             'classroom_id' => ['required', 'integer', 'exists:classrooms,id'],
             'subject_id' => ['required', 'integer', 'exists:subjects,id'],
-            'assessment_category_id' => ['required', 'integer', 'exists:assessment_categories,id'],
+            'assessment_category_id' => ['nullable', 'integer', 'exists:assessment_categories,id'],
+            'category_code' => ['nullable', Rule::in(['KOGNITIF', 'CATATAN'])],
             'learning_objective_id' => ['nullable', 'integer', 'exists:learning_objectives,id'],
             'teacher_id' => ['nullable', 'integer', 'exists:teachers,id'],
             'custom_teacher_name' => ['nullable', 'string', 'max:150'],
@@ -375,14 +390,34 @@ class StudentGradeController extends Controller
             'session_weight' => ['nullable', 'numeric', 'min:0', 'max:100'],
         ]);
 
-        $category = AssessmentCategory::findOrFail($validated['assessment_category_id']);
+        $classroom = Classroom::with('academicYear:id,semester')->findOrFail($validated['classroom_id']);
+
+        if (! empty($validated['assessment_category_id'])) {
+            $category = AssessmentCategory::findOrFail($validated['assessment_category_id']);
+        } else {
+            $code = $validated['category_code'] ?? 'KOGNITIF';
+            $isKognitif = $code === 'KOGNITIF';
+            $category = AssessmentCategory::firstOrCreate(
+                [
+                    'subject_id' => $validated['subject_id'],
+                    'academic_year_id' => $classroom->academic_year_id,
+                    'code' => $code,
+                ],
+                [
+                    'name' => $isKognitif ? 'Tugas & Kognitif' : 'Catatan Perilaku Siswa',
+                    'input_type' => $isKognitif ? 'numeric' : 'note_only',
+                    'rapor_weight' => $isKognitif ? 100.00 : 0.00,
+                ]
+            );
+        }
+
         $isCatatan = $category->code === 'CATATAN';
 
-        $session = DB::transaction(function () use ($validated, $isCatatan) {
+        $session = DB::transaction(function () use ($validated, $category, $isCatatan) {
             $created = AssessmentSession::create([
                 'classroom_id' => $validated['classroom_id'],
                 'subject_id' => $validated['subject_id'],
-                'assessment_category_id' => $validated['assessment_category_id'],
+                'assessment_category_id' => $category->id,
                 'learning_objective_id' => $validated['learning_objective_id'] ?: null,
                 'teacher_id' => $validated['teacher_id'] ?: null,
                 'custom_teacher_name' => isset($validated['custom_teacher_name']) && trim($validated['custom_teacher_name']) !== ''
@@ -409,8 +444,12 @@ class StudentGradeController extends Controller
             return $created;
         });
 
-        return redirect()->route('academic.grades.index', ['session_id' => $session->id])
-            ->with('success', 'Sesi penilaian baru berhasil dibuat.');
+        $semester = $classroom->academicYear?->semester ?? 'all';
+
+        return redirect()->route('academic.grades.index', [
+            'session_id' => $session->id,
+            'semester' => $semester,
+        ])->with('success', 'Sesi penilaian baru berhasil dibuat.');
     }
 
     /**

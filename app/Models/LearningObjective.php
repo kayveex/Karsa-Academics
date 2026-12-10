@@ -11,6 +11,7 @@ class LearningObjective extends Model
     protected $fillable = [
         'subject_id',
         'grade_level',
+        'semester',
         'code',
         'title',
         'description',

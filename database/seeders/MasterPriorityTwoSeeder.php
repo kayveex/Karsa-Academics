@@ -43,14 +43,19 @@ class MasterPriorityTwoSeeder extends Seeder
         $classXI3->students()->syncWithoutDetaching($xi3StudentIds);
 
         // 3. Learning Objectives (TP)
-        $inf = Subject::where('code', 'INF')->firstOrFail();
-        $kka = Subject::where('code', 'KKA')->firstOrFail();
-        $mat = Subject::where('code', 'MAT')->firstOrFail();
+        $inf = Subject::where('code', 'INF')->first();
+        $kka = Subject::where('code', 'KKA')->first();
+        $mat = Subject::where('code', 'MAT')->first();
+
+        if (! $inf || ! $kka) {
+            return;
+        }
 
         $tps = [
             [
                 'subject_id' => $inf->id,
                 'grade_level' => 10,
+                'semester' => 'ganjil',
                 'code' => 'TP-1',
                 'title' => 'Berpikir Komputasional & Dekomposisi',
                 'description' => 'Menerapkan dekomposisi, pengenalan pola, abstraksi, dan algoritma dalam pemecahan masalah.',
@@ -58,6 +63,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $inf->id,
                 'grade_level' => 10,
+                'semester' => 'ganjil',
                 'code' => 'TP-2',
                 'title' => 'Struktur Data & Algoritma Dasar',
                 'description' => 'Memahami representasi flowchart, pseudocode, serta struktur data dasar array dan stack.',
@@ -65,6 +71,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $inf->id,
                 'grade_level' => 10,
+                'semester' => 'genap',
                 'code' => 'TP-3',
                 'title' => 'Sistem Komputer & Jaringan',
                 'description' => 'Menjelaskan arsitektur perangkat keras, sistem operasi, dan topologi jaringan komputer.',
@@ -72,6 +79,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $inf->id,
                 'grade_level' => 10,
+                'semester' => 'genap',
                 'code' => 'TP-4',
                 'title' => 'Analisis Data & Lembar Kerja',
                 'description' => 'Mengolah, memvisualisasikan, dan menganalisis data menggunakan perangkat lunak spreadsheet.',
@@ -79,6 +87,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $kka->id,
                 'grade_level' => 10,
+                'semester' => 'ganjil',
                 'code' => 'TP-1',
                 'title' => 'Logika Pemrograman Python',
                 'description' => 'Menulis program terstruktur dengan percabangan, perulangan, dan fungsi di Python.',
@@ -86,6 +95,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $kka->id,
                 'grade_level' => 10,
+                'semester' => 'genap',
                 'code' => 'TP-2',
                 'title' => 'Dasar Kecerdasan Artifisial',
                 'description' => 'Memahami konsep machine learning, dataset latih, dan etika pemanfaatan AI.',
@@ -93,6 +103,7 @@ class MasterPriorityTwoSeeder extends Seeder
             [
                 'subject_id' => $inf->id,
                 'grade_level' => 11,
+                'semester' => 'ganjil',
                 'code' => 'TP-1',
                 'title' => 'Pemrograman Modular & Rekursi',
                 'description' => 'Merancang fungsi modular dan menyelesaikan persoalan kombinatorika menggunakan rekursi.',
@@ -107,6 +118,7 @@ class MasterPriorityTwoSeeder extends Seeder
                     'code' => $tp['code'],
                 ],
                 [
+                    'semester' => $tp['semester'],
                     'title' => $tp['title'],
                     'description' => $tp['description'],
                 ]
@@ -114,7 +126,7 @@ class MasterPriorityTwoSeeder extends Seeder
         }
 
         // 4. Assessment Categories (Strictly KOGNITIF & CATATAN per Subject & Active Academic Year)
-        foreach ([$inf, $kka, $mat] as $subject) {
+        foreach (array_filter([$inf, $kka, $mat]) as $subject) {
             AssessmentCategory::updateOrCreate(
                 [
                     'subject_id' => $subject->id,
