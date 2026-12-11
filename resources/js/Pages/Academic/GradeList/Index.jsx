@@ -411,6 +411,11 @@ export default function GradeListIndex({
                                         const dailyCount = tp.daily_columns.length > 0 ? tp.daily_columns.length : 1;
                                         const colSpan = dailyCount + tp.task_columns.length + 2;
                                         const isEven = tpIdx % 2 === 0;
+                                        const firstSessionId =
+                                            tp.daily_columns[0]?.session_id ?? tp.task_columns[0]?.session_id;
+                                        const tpEditHref = firstSessionId
+                                            ? `/academic/grades?session_id=${firstSessionId}`
+                                            : `/academic/grades`;
 
                                         return (
                                             <th
@@ -422,7 +427,21 @@ export default function GradeListIndex({
                                                         : 'bg-indigo-50/90 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200'
                                                 }`}
                                             >
-                                                <div className="font-mono font-bold text-xs">{tp.code}</div>
+                                                <div className="flex items-center justify-center gap-1.5">
+                                                    <span className="font-mono font-bold text-xs">{tp.code}</span>
+                                                    <Link
+                                                        href={tpEditHref}
+                                                        className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-500 dark:text-slate-300 hover:text-sky-600 dark:hover:text-sky-300 hover:bg-white/70 dark:hover:bg-slate-800/70 transition-colors"
+                                                        title={
+                                                            firstSessionId
+                                                                ? `Edit nilai ${tp.code}`
+                                                                : `Input nilai untuk ${tp.code}`
+                                                        }
+                                                        aria-label={`Edit nilai ${tp.code}`}
+                                                    >
+                                                        <i className="ri-edit-line text-xs"></i>
+                                                    </Link>
+                                                </div>
                                                 <div className="text-[11px] font-medium opacity-80 truncate max-w-[280px] mx-auto" title={tp.title}>
                                                     {tp.title}
                                                 </div>
@@ -469,11 +488,12 @@ export default function GradeListIndex({
                                                         >
                                                             <Link
                                                                 href={`/academic/grades?session_id=${col.session_id}`}
-                                                                className="hover:text-sky-500 transition-colors block"
+                                                                className="group hover:text-sky-500 transition-colors block"
                                                                 title="Klik untuk edit nilai sesi ini"
                                                             >
-                                                                <div className="font-bold text-slate-800 dark:text-slate-100">
-                                                                    Penilaian Harian
+                                                                <div className="font-bold text-slate-800 dark:text-slate-100 inline-flex items-center justify-center gap-1 group-hover:text-sky-500">
+                                                                    <span>Penilaian Harian</span>
+                                                                    <i className="ri-edit-line text-[11px] text-slate-400 group-hover:text-sky-500 transition-colors"></i>
                                                                 </div>
                                                                 <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px] mx-auto">
                                                                     {col.title} • {col.assessed_at}
@@ -499,11 +519,12 @@ export default function GradeListIndex({
                                                     >
                                                         <Link
                                                             href={`/academic/grades?session_id=${col.session_id}`}
-                                                            className="hover:text-sky-500 transition-colors block"
+                                                            className="group hover:text-sky-500 transition-colors block"
                                                             title="Klik untuk edit nilai tugas ini"
                                                         >
-                                                            <div className="font-semibold text-indigo-600 dark:text-indigo-400">
-                                                                {col.assessment_type}
+                                                            <div className="font-semibold text-indigo-600 dark:text-indigo-400 inline-flex items-center justify-center gap-1 group-hover:text-sky-500">
+                                                                <span>{col.assessment_type}</span>
+                                                                <i className="ri-edit-line text-[11px] text-indigo-400/80 group-hover:text-sky-500 transition-colors"></i>
                                                             </div>
                                                             <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[110px] mx-auto">
                                                                 {col.title}
@@ -517,7 +538,14 @@ export default function GradeListIndex({
                                                     key={`pts-${tp.id}`}
                                                     className="py-2 px-2.5 min-w-[75px] text-center border-l border-slate-200/80 dark:border-slate-700/80 bg-amber-50/40 dark:bg-amber-950/20"
                                                 >
-                                                    <div className="font-semibold text-amber-600 dark:text-amber-400">Poin TP</div>
+                                                    <Link
+                                                        href="/academic/tp-points"
+                                                        className="group inline-flex items-center justify-center gap-1 font-semibold text-amber-600 dark:text-amber-400 hover:text-amber-700 dark:hover:text-amber-300 transition-colors"
+                                                        title="Kelola Poin TP"
+                                                    >
+                                                        <span>Poin TP</span>
+                                                        <i className="ri-edit-line text-[11px] opacity-70 group-hover:opacity-100"></i>
+                                                    </Link>
                                                 </th>
                                                 <th
                                                     key={`avg-${tp.id}`}

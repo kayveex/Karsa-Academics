@@ -20,9 +20,9 @@ export default function Modal({ isOpen, onClose, title, subtitle, maxWidth = 'ma
             ></div>
 
             <div
-                className={`relative z-10 w-full ${maxWidth} bg-white dark:bg-[#18262d] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden`}
+                className={`relative z-10 w-full ${maxWidth} max-h-[90vh] flex flex-col bg-white dark:bg-[#18262d] rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 overflow-hidden`}
             >
-                <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-4">
+                <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-4 shrink-0">
                     <div>
                         <h3 className="text-lg font-bold text-slate-900 dark:text-white">{title}</h3>
                         {subtitle && (
@@ -38,7 +38,7 @@ export default function Modal({ isOpen, onClose, title, subtitle, maxWidth = 'ma
                     </button>
                 </div>
 
-                <div className="p-6">{children}</div>
+                <div className="p-6 overflow-y-auto flex-1 min-h-0">{children}</div>
             </div>
         </div>
     );

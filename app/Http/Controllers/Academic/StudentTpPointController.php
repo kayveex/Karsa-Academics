@@ -23,16 +23,9 @@ class StudentTpPointController extends Controller
         $search = trim((string) $request->input('search', ''));
         $classroomId = $request->input('classroom_id', '');
         $learningObjectiveId = $request->input('learning_objective_id', '');
+        $pointType = $request->input('point_type', '');
 
-        $tpPoints = StudentTpPoint::query()
-            ->with([
-                'classroom:id,name,grade_level',
-                'learningObjective:id,code,title,subject_id',
-                'learningObjective.subject:id,code,name',
-                'student:id,nis,full_name',
-                'assessmentSession:id,assessment_type,assessed_at,topic',
-                'recordedBy:id,username,full_name',
-            ])
+        $baseQuery = StudentTpPoint::query()
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('reason', 'like', "%{$search}%")
@@ -43,7 +36,26 @@ class StudentTpPointController extends Controller
                 });
             })
             ->when($classroomId !== '', fn ($query) => $query->where('classroom_id', $classroomId))
-            ->when($learningObjectiveId !== '', fn ($query) => $query->where('learning_objective_id', $learningObjectiveId))
+            ->when($learningObjectiveId !== '', fn ($query) => $query->where('learning_objective_id', $learningObjectiveId));
+
+        $summaryCounts = [
+            'total' => (clone $baseQuery)->count(),
+            'positive' => (clone $baseQuery)->where('points', '>', 0)->count(),
+            'negative' => (clone $baseQuery)->where('points', '<', 0)->count(),
+            'net_points' => (float) ((clone $baseQuery)->sum('points') ?? 0),
+        ];
+
+        $tpPoints = (clone $baseQuery)
+            ->with([
+                'classroom:id,name,grade_level',
+                'learningObjective:id,code,title,subject_id',
+                'learningObjective.subject:id,code,name',
+                'student:id,nis,full_name',
+                'assessmentSession:id,assessment_type,assessed_at,topic',
+                'recordedBy:id,username,full_name',
+            ])
+            ->when($pointType === 'positive', fn ($query) => $query->where('points', '>', 0))
+            ->when($pointType === 'negative', fn ($query) => $query->where('points', '<', 0))
             ->orderByDesc('awarded_at')
             ->orderByDesc('id')
             ->paginate(12)
@@ -67,10 +79,11 @@ class StudentTpPointController extends Controller
         return Inertia::render('Academic/TpPoints/Index', [
             'tpPoints' => $tpPoints,
             'leaderboard' => $leaderboard,
-            'classrooms' => Classroom::with('students:id,nis,full_name')
+            'summaryCounts' => $summaryCounts,
+            'classrooms' => Classroom::with(['students:id,nis,full_name', 'academicYear:id,name,semester'])
                 ->orderBy('grade_level')
                 ->orderBy('name')
-                ->get(['id', 'name', 'grade_level']),
+                ->get(['id', 'name', 'grade_level', 'academic_year_id']),
             'learningObjectives' => LearningObjective::with('subject:id,code,name')
                 ->orderBy('subject_id')
                 ->orderBy('grade_level')
@@ -86,6 +99,7 @@ class StudentTpPointController extends Controller
                 'search' => $search,
                 'classroom_id' => $classroomId,
                 'learning_objective_id' => $learningObjectiveId,
+                'point_type' => $pointType,
             ],
         ]);
     }
