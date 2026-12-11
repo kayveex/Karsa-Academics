@@ -14,6 +14,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             \App\Http\Middleware\HandleInertiaRequests::class,
         ]);
+
+        $middleware->alias([
+            'role' => \App\Http\Middleware\EnsureRole::class,
+            'supervisor.readonly' => \App\Http\Middleware\EnforceSupervisorReadOnly::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

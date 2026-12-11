@@ -33,6 +33,9 @@ const ACADEMIC_LOG_ITEMS = [
 export default function Sidebar({ user, isSidebarOpen, setIsSidebarOpen }) {
     const { url, props } = usePage();
     const activeUser = user || props?.auth?.user;
+    const role = activeUser?.role || 'teacher';
+    const isTeacher = role === 'teacher';
+    const isSupervisor = role === 'supervisor';
     const isMasterRoute = url.startsWith('/master');
     const isAcademicRoute = url.startsWith('/academic');
 
@@ -103,47 +106,49 @@ export default function Sidebar({ user, isSidebarOpen, setIsSidebarOpen }) {
                     </Link>
                 </div>
 
-                {/* Data Induk (Master Data) */}
-                <div className="space-y-1">
-                    <div className="pb-1.5 px-3 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                        Data Induk
-                    </div>
-
-                    <button
-                        type="button"
-                        onClick={() => setIsMasterOpen((prev) => !prev)}
-                        className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors font-medium ${
-                            isMasterRoute
-                                ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                    >
-                        <span className="flex items-center gap-3">
-                            <i className="ri-database-2-line text-xl"></i>
-                            <span>Master Data</span>
-                        </span>
-                        <i className={`ri-arrow-down-s-line text-lg transition-transform duration-200 ${isMasterOpen ? 'rotate-180' : ''}`}></i>
-                    </button>
-
-                    {isMasterOpen && (
-                        <div className="ml-4 pl-3 border-l border-slate-200 dark:border-slate-800 space-y-1 pt-1">
-                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-600/80 dark:text-sky-400/80">
-                                Prioritas 1 • Dasar
-                            </div>
-                            {renderSubItems(MASTER_PRIORITY_ONE_ITEMS)}
-
-                            <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-indigo-600/80 dark:text-indigo-400/80">
-                                Prioritas 2 • Lanjutan
-                            </div>
-                            {renderSubItems(MASTER_PRIORITY_TWO_ITEMS)}
-
-                            <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                Akses Sistem
-                            </div>
-                            {renderSubItems(MASTER_SYSTEM_ITEMS)}
+                {/* Data Induk (Master Data) - Hidden for teacher */}
+                {!isTeacher && (
+                    <div className="space-y-1">
+                        <div className="pb-1.5 px-3 text-[11px] font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">
+                            Data Induk
                         </div>
-                    )}
-                </div>
+
+                        <button
+                            type="button"
+                            onClick={() => setIsMasterOpen((prev) => !prev)}
+                            className={`w-full flex items-center justify-between px-3 py-2.5 rounded-lg transition-colors font-medium ${
+                                isMasterRoute
+                                    ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 font-semibold'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                        >
+                            <span className="flex items-center gap-3">
+                                <i className="ri-database-2-line text-xl"></i>
+                                <span>Master Data</span>
+                            </span>
+                            <i className={`ri-arrow-down-s-line text-lg transition-transform duration-200 ${isMasterOpen ? 'rotate-180' : ''}`}></i>
+                        </button>
+
+                        {isMasterOpen && (
+                            <div className="ml-4 pl-3 border-l border-slate-200 dark:border-slate-800 space-y-1 pt-1">
+                                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-600/80 dark:text-sky-400/80">
+                                    Prioritas 1 • Dasar
+                                </div>
+                                {renderSubItems(MASTER_PRIORITY_ONE_ITEMS)}
+
+                                <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-indigo-600/80 dark:text-indigo-400/80">
+                                    Prioritas 2 • Lanjutan
+                                </div>
+                                {renderSubItems(MASTER_PRIORITY_TWO_ITEMS)}
+
+                                <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                    Akses Sistem
+                                </div>
+                                {renderSubItems(MASTER_SYSTEM_ITEMS)}
+                            </div>
+                        )}
+                    </div>
+                )}
 
                 {/* Akademik & Penilaian (Prioritas Lainnya) */}
                 <div className="space-y-1">
@@ -162,7 +167,7 @@ export default function Sidebar({ user, isSidebarOpen, setIsSidebarOpen }) {
                     >
                         <span className="flex items-center gap-3">
                             <i className="ri-file-list-3-line text-xl"></i>
-                            <span>Penilaian & Log</span>
+                            <span>{isTeacher ? 'Penilaian' : 'Penilaian & Log'}</span>
                         </span>
                         <i className={`ri-arrow-down-s-line text-lg transition-transform duration-200 ${isAcademicOpen ? 'rotate-180' : ''}`}></i>
                     </button>
@@ -170,14 +175,18 @@ export default function Sidebar({ user, isSidebarOpen, setIsSidebarOpen }) {
                     {isAcademicOpen && (
                         <div className="ml-4 pl-3 border-l border-slate-200 dark:border-slate-800 space-y-1 pt-1">
                             <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-600/80 dark:text-emerald-400/80">
-                                Prioritas 3 • Transaksi
+                                {isTeacher ? 'Menu Penilaian' : 'Prioritas 3 • Transaksi'}
                             </div>
                             {renderSubItems(ACADEMIC_TRANSACTION_ITEMS)}
 
-                            <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                                Riwayat & Audit
-                            </div>
-                            {renderSubItems(ACADEMIC_LOG_ITEMS)}
+                            {!isTeacher && (
+                                <>
+                                    <div className="px-2.5 pt-2.5 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                                        Riwayat & Audit
+                                    </div>
+                                    {renderSubItems(ACADEMIC_LOG_ITEMS)}
+                                </>
+                            )}
                         </div>
                     )}
                 </div>
@@ -194,6 +203,7 @@ export default function Sidebar({ user, isSidebarOpen, setIsSidebarOpen }) {
                         </p>
                         <p className="text-xs text-slate-500 dark:text-slate-400 truncate capitalize">
                             {activeUser?.role || 'Teacher'}
+                            {isSupervisor && ' • View-Only'}
                         </p>
                     </div>
                 </div>

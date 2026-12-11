@@ -83,12 +83,14 @@ class StudentGradeController extends Controller
             }
         }
 
-        $recentAuditLogs = GradeAuditLog::query()
-            ->with('student:id,nis,full_name')
-            ->orderByDesc('created_at')
-            ->orderByDesc('id')
-            ->limit(10)
-            ->get();
+        $recentAuditLogs = $user->isTeacherRole()
+            ? collect()
+            : GradeAuditLog::query()
+                ->with('student:id,nis,full_name')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
+                ->limit(10)
+                ->get();
 
         return Inertia::render('Academic/Grades/Index', [
             'sessions' => $filteredSessions,

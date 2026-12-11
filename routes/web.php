@@ -27,11 +27,11 @@ Route::middleware('guest')->group(function () {
     Route::post('/login', [AuthController::class, 'login']);
 });
 
-Route::middleware('auth')->group(function () {
+Route::middleware(['auth', 'supervisor.readonly'])->group(function () {
     Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
     Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
 
-    Route::prefix('master')->name('master.')->group(function () {
+    Route::prefix('master')->name('master.')->middleware('role:admin,supervisor')->group(function () {
         Route::resource('academic-years', AcademicYearController::class)
             ->only(['index', 'store', 'update', 'destroy']);
         Route::resource('subjects', SubjectController::class)
@@ -95,6 +95,7 @@ Route::middleware('auth')->group(function () {
             ->only(['index', 'store', 'update', 'destroy']);
 
         Route::get('audit-logs', [GradeAuditLogController::class, 'index'])
-            ->name('audit-logs.index');
+            ->name('audit-logs.index')
+            ->middleware('role:admin,supervisor');
     });
 });

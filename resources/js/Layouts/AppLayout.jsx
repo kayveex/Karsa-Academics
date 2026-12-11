@@ -48,6 +48,15 @@ export default function AppLayout({ title, breadcrumbs, children }) {
 
                     <main className="flex-1 overflow-y-auto p-4 sm:p-8 bg-slate-50/50 dark:bg-transparent">
                         <div className="max-w-7xl mx-auto pb-8">
+                            {user?.role === 'supervisor' && (
+                                <div className="mb-5 flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-amber-800 dark:text-amber-200 text-xs font-medium">
+                                    <i className="ri-eye-line text-base shrink-0"></i>
+                                    <span>
+                                        <strong>Mode View-Only (Supervisor):</strong> Anda dapat meninjau seluruh data, namun aksi tambah, ubah, dan hapus dinonaktifkan.
+                                    </span>
+                                </div>
+                            )}
+
                             {visibleFlash && (
                                 <div
                                     className={`mb-6 flex items-center justify-between gap-3 px-4 py-3 rounded-xl border shadow-sm text-sm font-medium ${
