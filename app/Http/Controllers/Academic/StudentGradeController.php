@@ -26,7 +26,9 @@ class StudentGradeController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $allSessions = AssessmentSession::query()
+            ->forUser($user)
             ->with([
                 'classroom:id,academic_year_id,name,grade_level',
                 'classroom.academicYear:id,name,semester,is_active',
@@ -98,10 +100,14 @@ class StudentGradeController extends Controller
             'behaviorNotes' => $behaviorNotes,
             'recentAuditLogs' => $recentAuditLogs,
             'classrooms' => Classroom::with('academicYear:id,name,semester,is_active')
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedClassroomIds()))
                 ->orderBy('grade_level')
                 ->orderBy('name')
                 ->get(['id', 'academic_year_id', 'name', 'grade_level']),
-            'subjects' => Subject::orderBy('code')->get(['id', 'code', 'name']),
+            'subjects' => Subject::query()
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedSubjectIds()))
+                ->orderBy('code')
+                ->get(['id', 'code', 'name']),
             'categories' => AssessmentCategory::with('academicYear:id,name,semester')
                 ->orderBy('subject_id')
                 ->orderBy('code')
@@ -132,6 +138,7 @@ class StudentGradeController extends Controller
         ])->findOrFail($validated['assessment_component_id']);
 
         $session = $component->assessmentSession;
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         $context = $this->buildContextSnapshot($session, $component);
         $method = $validated['input_method'] ?? 'manual';
         $inlineNote = isset($validated['inline_note']) && trim($validated['inline_note']) !== ''
@@ -199,6 +206,8 @@ class StudentGradeController extends Controller
 
         $session = AssessmentSession::with(['classroom:id,name', 'subject:id,name', 'assessmentCategory:id,code', 'components'])
             ->findOrFail($validated['session_id']);
+
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
 
         $now = now();
         $userId = Auth::id();
@@ -391,6 +400,7 @@ class StudentGradeController extends Controller
         ]);
 
         $classroom = Classroom::with('academicYear:id,semester')->findOrFail($validated['classroom_id']);
+        $request->user()->authorizeTeaching((int) $classroom->id, (int) $validated['subject_id']);
 
         if (! empty($validated['assessment_category_id'])) {
             $category = AssessmentCategory::findOrFail($validated['assessment_category_id']);
@@ -457,6 +467,7 @@ class StudentGradeController extends Controller
      */
     public function storeQuickComponent(Request $request, AssessmentSession $session): RedirectResponse
     {
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         $session->load('assessmentCategory:id,code');
         if ($session->assessmentCategory?->code !== 'KOGNITIF') {
             return redirect()->route('academic.grades.index', ['session_id' => $session->id])
@@ -483,8 +494,9 @@ class StudentGradeController extends Controller
     /**
      * Delete a dynamic component column from the active KOGNITIF session.
      */
-    public function destroyQuickComponent(AssessmentSession $session, AssessmentComponent $component): RedirectResponse
+    public function destroyQuickComponent(Request $request, AssessmentSession $session, AssessmentComponent $component): RedirectResponse
     {
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         abort_if((int) $component->assessment_session_id !== (int) $session->id, 404);
 
         $title = $component->title;
@@ -494,10 +506,14 @@ class StudentGradeController extends Controller
             ->with('success', "Kolom \"{$title}\" berhasil dihapus.");
     }
 
-    public function destroy(StudentGrade $studentGrade): RedirectResponse
+    public function destroy(Request $request, StudentGrade $studentGrade): RedirectResponse
     {
-        $studentGrade->load('assessmentComponent:id,assessment_session_id');
-        $sessionId = $studentGrade->assessmentComponent?->assessment_session_id;
+        $studentGrade->load('assessmentComponent.assessmentSession:id,classroom_id,subject_id');
+        $session = $studentGrade->assessmentComponent?->assessmentSession;
+        if ($session) {
+            $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
+        }
+        $sessionId = $session?->id;
         $studentGrade->delete();
 
         return redirect()->route('academic.grades.index', $sessionId ? ['session_id' => $sessionId] : [])

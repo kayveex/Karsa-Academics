@@ -61,6 +61,7 @@ class DatabaseSeeder extends Seeder
         $this->call([
             MasterPriorityOneSeeder::class,
             MasterPriorityTwoSeeder::class,
+            TeacherAssignmentSeeder::class,
             AcademicTransactionSeeder::class,
         ]);
     }

@@ -22,12 +22,19 @@ class StudentBehaviorNoteController extends Controller
 
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $search = trim((string) $request->input('search', ''));
         $classroomId = (string) $request->input('classroom_id', '');
         $sessionId = (string) $request->input('session_id', '');
         $behaviorTag = (string) $request->input('behavior_tag', '');
 
-        $notes = StudentBehaviorNote::query()
+        $baseQuery = StudentBehaviorNote::query()
+            ->when(
+                $user->isTeacherRole(),
+                fn ($q) => $q->whereHas('assessmentSession', fn ($sq) => $sq->forUser($user))
+            );
+
+        $notes = (clone $baseQuery)
             ->with([
                 'assessmentSession.classroom:id,name',
                 'assessmentSession.subject:id,code,name',
@@ -55,6 +62,7 @@ class StudentBehaviorNoteController extends Controller
             ->withQueryString();
 
         $catatanSessions = AssessmentSession::query()
+            ->forUser($user)
             ->with([
                 'classroom:id,academic_year_id,name',
                 'classroom.academicYear:id,name,semester',
@@ -69,18 +77,19 @@ class StudentBehaviorNoteController extends Controller
 
         $classrooms = Classroom::query()
             ->with('academicYear:id,name,semester')
+            ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedClassroomIds()))
             ->orderBy('grade_level')
             ->orderBy('name')
             ->get(['id', 'academic_year_id', 'name', 'grade_level']);
 
         $summaryCounts = [
-            'total' => StudentBehaviorNote::count(),
-            'positif' => StudentBehaviorNote::where('behavior_tag', 'POSITIF')->count(),
-            'netral' => StudentBehaviorNote::where('behavior_tag', 'NETRAL')->count(),
-            'perlu_pembinaan' => StudentBehaviorNote::where('behavior_tag', 'PERLU_PEMBINAAN')->count(),
+            'total' => (clone $baseQuery)->count(),
+            'positif' => (clone $baseQuery)->where('behavior_tag', 'POSITIF')->count(),
+            'netral' => (clone $baseQuery)->where('behavior_tag', 'NETRAL')->count(),
+            'perlu_pembinaan' => (clone $baseQuery)->where('behavior_tag', 'PERLU_PEMBINAAN')->count(),
         ];
 
-        $recordedPairs = StudentBehaviorNote::query()
+        $recordedPairs = (clone $baseQuery)
             ->get(['assessment_session_id', 'student_id'])
             ->map(fn ($row) => "{$row->assessment_session_id}:{$row->student_id}")
             ->values();
@@ -126,6 +135,8 @@ class StudentBehaviorNoteController extends Controller
 
         $session = AssessmentSession::with(['classroom:id,name', 'subject:id,name', 'assessmentCategory:id,code'])
             ->findOrFail($validated['assessment_session_id']);
+
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
 
         if ($session->assessmentCategory?->code !== 'CATATAN') {
             return redirect()->route('academic.behavior-notes.index')
@@ -174,6 +185,15 @@ class StudentBehaviorNoteController extends Controller
         $session = AssessmentSession::with(['classroom:id,name', 'subject:id,name', 'assessmentCategory:id,code'])
             ->findOrFail($validated['assessment_session_id']);
 
+        $behaviorNote->load('assessmentSession:id,classroom_id,subject_id');
+        if ($behaviorNote->assessmentSession) {
+            $request->user()->authorizeTeaching(
+                (int) $behaviorNote->assessmentSession->classroom_id,
+                (int) $behaviorNote->assessmentSession->subject_id
+            );
+        }
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
+
         if ($session->assessmentCategory?->code !== 'CATATAN') {
             return redirect()->route('academic.behavior-notes.index')
                 ->with('error', 'Catatan perilaku hanya dapat dimasukkan pada sesi berkategori CATATAN.');
@@ -201,8 +221,15 @@ class StudentBehaviorNoteController extends Controller
             ->with('success', 'Catatan perilaku siswa berhasil diperbarui.');
     }
 
-    public function destroy(StudentBehaviorNote $behaviorNote): RedirectResponse
+    public function destroy(Request $request, StudentBehaviorNote $behaviorNote): RedirectResponse
     {
+        $behaviorNote->load('assessmentSession:id,classroom_id,subject_id');
+        if ($behaviorNote->assessmentSession) {
+            $request->user()->authorizeTeaching(
+                (int) $behaviorNote->assessmentSession->classroom_id,
+                (int) $behaviorNote->assessmentSession->subject_id
+            );
+        }
         $behaviorNote->delete();
 
         return redirect()->route('academic.behavior-notes.index')

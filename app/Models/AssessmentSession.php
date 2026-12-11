@@ -72,4 +72,25 @@ class AssessmentSession extends Model
     {
         return $this->hasMany(StudentTpPoint::class);
     }
+
+    public function scopeForUser($query, User $user)
+    {
+        if (! $user->isTeacherRole()) {
+            return $query;
+        }
+
+        $assignments = $user->teachingAssignments();
+        if ($assignments->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+
+        return $query->where(function ($outer) use ($assignments) {
+            foreach ($assignments as $assignment) {
+                $outer->orWhere(function ($pair) use ($assignment) {
+                    $pair->where('classroom_id', $assignment->classroom_id)
+                        ->where('subject_id', $assignment->subject_id);
+                });
+            }
+        });
+    }
 }

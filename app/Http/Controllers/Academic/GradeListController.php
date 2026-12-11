@@ -18,6 +18,7 @@ class GradeListController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $activeYear = AcademicYear::where('is_active', true)->first();
         $semester = $request->input('semester');
         if (! in_array($semester, ['ganjil', 'genap'], true)) {
@@ -27,6 +28,7 @@ class GradeListController extends Controller
         $classrooms = Classroom::query()
             ->with('academicYear:id,name,semester,is_active')
             ->whereHas('academicYear', fn ($q) => $q->where('semester', $semester))
+            ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedClassroomIds()))
             ->orderBy('grade_level')
             ->orderBy('name')
             ->get(['id', 'academic_year_id', 'name', 'grade_level']);
@@ -37,6 +39,10 @@ class GradeListController extends Controller
             : $classrooms->first();
 
         $subjects = Subject::query()
+            ->when(
+                $user->isTeacherRole(),
+                fn ($q) => $q->whereIn('id', $user->assignedSubjectIds($selectedClassroom?->id))
+            )
             ->orderBy('code')
             ->get(['id', 'code', 'name']);
 
@@ -51,7 +57,7 @@ class GradeListController extends Controller
         $gradesLookup = [];
         $tpPointsLookup = [];
 
-        if ($selectedClassroom && $selectedSubject) {
+        if ($selectedClassroom && $selectedSubject && $user->canTeach($selectedClassroom->id, $selectedSubject->id)) {
             $students = $selectedClassroom->students()
                 ->where('is_active', true)
                 ->orderBy('full_name')

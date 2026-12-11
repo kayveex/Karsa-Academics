@@ -30,6 +30,7 @@ class AssessmentSessionController extends Controller
 
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $search = trim((string) $request->input('search', ''));
         $classroomId = $request->input('classroom_id', '');
         $subjectId = $request->input('subject_id', '');
@@ -37,6 +38,7 @@ class AssessmentSessionController extends Controller
         $semester = $request->input('semester', '');
 
         $sessions = AssessmentSession::query()
+            ->forUser($user)
             ->with([
                 'classroom:id,name,grade_level,academic_year_id',
                 'classroom.academicYear:id,name,semester',
@@ -70,10 +72,14 @@ class AssessmentSessionController extends Controller
         return Inertia::render('Academic/Sessions/Index', [
             'sessions' => $sessions,
             'classrooms' => Classroom::with('academicYear:id,name,semester,is_active')
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedClassroomIds()))
                 ->orderBy('grade_level')
                 ->orderBy('name')
                 ->get(['id', 'academic_year_id', 'name', 'grade_level']),
-            'subjects' => Subject::orderBy('code')->get(['id', 'code', 'name']),
+            'subjects' => Subject::query()
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedSubjectIds()))
+                ->orderBy('code')
+                ->get(['id', 'code', 'name']),
             'categories' => AssessmentCategory::with('academicYear:id,name,semester')
                 ->orderBy('subject_id')
                 ->orderBy('code')
@@ -98,6 +104,7 @@ class AssessmentSessionController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validated = $this->validateSession($request);
+        $request->user()->authorizeTeaching((int) $validated['classroom_id'], (int) $validated['subject_id']);
         $category = AssessmentCategory::findOrFail($validated['assessment_category_id']);
 
         DB::transaction(function () use ($validated, $category) {
@@ -118,7 +125,9 @@ class AssessmentSessionController extends Controller
 
     public function update(Request $request, AssessmentSession $session): RedirectResponse
     {
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         $validated = $this->validateSession($request);
+        $request->user()->authorizeTeaching((int) $validated['classroom_id'], (int) $validated['subject_id']);
         $category = AssessmentCategory::findOrFail($validated['assessment_category_id']);
 
         DB::transaction(function () use ($session, $validated, $category) {
@@ -139,8 +148,9 @@ class AssessmentSessionController extends Controller
             ->with('success', 'Sesi penilaian berhasil diperbarui.');
     }
 
-    public function destroy(AssessmentSession $session): RedirectResponse
+    public function destroy(Request $request, AssessmentSession $session): RedirectResponse
     {
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         $session->delete();
 
         return redirect()->route('academic.sessions.index')
@@ -149,6 +159,7 @@ class AssessmentSessionController extends Controller
 
     public function storeComponent(Request $request, AssessmentSession $session): RedirectResponse
     {
+        $request->user()->authorizeTeaching((int) $session->classroom_id, (int) $session->subject_id);
         $session->load('assessmentCategory:id,code');
 
         if ($session->assessmentCategory?->code !== 'KOGNITIF') {
@@ -174,6 +185,14 @@ class AssessmentSessionController extends Controller
 
     public function updateComponent(Request $request, AssessmentComponent $component): RedirectResponse
     {
+        $component->load('assessmentSession:id,classroom_id,subject_id');
+        if ($component->assessmentSession) {
+            $request->user()->authorizeTeaching(
+                (int) $component->assessmentSession->classroom_id,
+                (int) $component->assessmentSession->subject_id
+            );
+        }
+
         $validated = $request->validate([
             'title' => ['required', 'string', 'max:150'],
             'weight_percentage' => ['required', 'numeric', 'min:0', 'max:100'],
@@ -190,8 +209,16 @@ class AssessmentSessionController extends Controller
             ->with('success', 'Komponen penilaian berhasil diperbarui.');
     }
 
-    public function destroyComponent(AssessmentComponent $component): RedirectResponse
+    public function destroyComponent(Request $request, AssessmentComponent $component): RedirectResponse
     {
+        $component->load('assessmentSession:id,classroom_id,subject_id');
+        if ($component->assessmentSession) {
+            $request->user()->authorizeTeaching(
+                (int) $component->assessmentSession->classroom_id,
+                (int) $component->assessmentSession->subject_id
+            );
+        }
+
         $component->delete();
 
         return redirect()->route('academic.sessions.index')

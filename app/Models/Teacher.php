@@ -23,4 +23,9 @@ class Teacher extends Model
     {
         return $this->hasMany(AssessmentSession::class);
     }
+
+    public function assignments(): HasMany
+    {
+        return $this->hasMany(TeacherAssignment::class);
+    }
 }

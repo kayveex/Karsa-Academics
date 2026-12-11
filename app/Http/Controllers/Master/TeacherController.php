@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Master;
 
 use App\Http\Controllers\Controller;
+use App\Models\Classroom;
+use App\Models\Subject;
 use App\Models\Teacher;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -18,7 +21,12 @@ class TeacherController extends Controller
         $search = trim((string) $request->input('search', ''));
 
         $teachers = Teacher::query()
-            ->with('user:id,username,email,role')
+            ->with([
+                'user:id,username,email,role',
+                'assignments.classroom:id,name,grade_level,academic_year_id',
+                'assignments.classroom.academicYear:id,name,semester',
+                'assignments.subject:id,code,name',
+            ])
             ->withCount('assessmentSessions')
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
@@ -39,9 +47,21 @@ class TeacherController extends Controller
             ->orderBy('username')
             ->get();
 
+        $classrooms = Classroom::query()
+            ->with('academicYear:id,name,semester,is_active')
+            ->orderBy('grade_level')
+            ->orderBy('name')
+            ->get(['id', 'academic_year_id', 'name', 'grade_level']);
+
+        $subjects = Subject::query()
+            ->orderBy('code')
+            ->get(['id', 'code', 'name']);
+
         return Inertia::render('Master/Teachers/Index', [
             'teachers' => $teachers,
             'users' => $users,
+            'classrooms' => $classrooms,
+            'subjects' => $subjects,
             'filters' => [
                 'search' => $search,
             ],
@@ -98,5 +118,33 @@ class TeacherController extends Controller
 
         return redirect()->route('master.teachers.index')
             ->with('success', 'Data guru berhasil dihapus.');
+    }
+
+    public function syncAssignments(Request $request, Teacher $teacher): RedirectResponse
+    {
+        $validated = $request->validate([
+            'assignments' => ['present', 'array'],
+            'assignments.*.classroom_id' => ['required', 'integer', 'exists:classrooms,id'],
+            'assignments.*.subject_id' => ['required', 'integer', 'exists:subjects,id'],
+        ]);
+
+        $uniquePairs = collect($validated['assignments'])
+            ->map(fn ($item) => [
+                'classroom_id' => (int) $item['classroom_id'],
+                'subject_id' => (int) $item['subject_id'],
+            ])
+            ->unique(fn ($item) => "{$item['classroom_id']}:{$item['subject_id']}")
+            ->values();
+
+        DB::transaction(function () use ($teacher, $uniquePairs) {
+            $teacher->assignments()->delete();
+
+            foreach ($uniquePairs as $pair) {
+                $teacher->assignments()->create($pair);
+            }
+        });
+
+        return redirect()->route('master.teachers.index')
+            ->with('success', "Penugasan mengajar {$teacher->full_name} berhasil diperbarui ({$uniquePairs->count()} penugasan).");
     }
 }

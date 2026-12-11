@@ -20,18 +20,34 @@ class StudentTpPointController extends Controller
 {
     public function index(Request $request): Response
     {
+        $user = $request->user();
         $search = trim((string) $request->input('search', ''));
-        $classroomId = $request->input('classroom_id', '');
-        $learningObjectiveId = $request->input('learning_objective_id', '');
-        $pointType = $request->input('point_type', '');
+        $classroomId = trim((string) $request->input('classroom_id', ''));
+        $learningObjectiveId = trim((string) $request->input('learning_objective_id', ''));
+        $pointType = trim((string) $request->input('point_type', ''));
 
         $baseQuery = StudentTpPoint::query()
+            ->when($user->isTeacherRole(), function ($query) use ($user) {
+                $assignments = $user->teachingAssignments();
+                if ($assignments->isEmpty()) {
+                    return $query->whereRaw('1 = 0');
+                }
+                $query->where(function ($outer) use ($assignments) {
+                    foreach ($assignments as $assignment) {
+                        $outer->orWhere(function ($pair) use ($assignment) {
+                            $pair->where('classroom_id', $assignment->classroom_id)
+                                ->whereHas('learningObjective', fn ($lq) => $lq->where('subject_id', $assignment->subject_id));
+                        });
+                    }
+                });
+            })
             ->when($search !== '', function ($query) use ($search) {
-                $query->where(function ($sub) use ($search) {
-                    $sub->where('reason', 'like', "%{$search}%")
-                        ->orWhereHas('student', function ($sq) use ($search) {
-                            $sq->where('full_name', 'like', "%{$search}%")
-                                ->orWhere('nis', 'like', "%{$search}%");
+                $term = '%' . mb_strtolower($search) . '%';
+                $query->where(function ($sub) use ($term) {
+                    $sub->whereRaw('LOWER(reason) LIKE ?', [$term])
+                        ->orWhereHas('student', function ($sq) use ($term) {
+                            $sq->whereRaw('LOWER(full_name) LIKE ?', [$term])
+                                ->orWhereRaw('LOWER(nis) LIKE ?', [$term]);
                         });
                 });
             })
@@ -64,16 +80,19 @@ class StudentTpPointController extends Controller
         // Dynamic TP-scoped point summary per student using Eloquent withSum
         $leaderboard = [];
         if ($classroomId !== '' && $learningObjectiveId !== '') {
-            $leaderboard = Student::query()
-                ->whereHas('classrooms', fn ($q) => $q->where('classrooms.id', $classroomId))
-                ->withSum([
-                    'tpPoints as total_tp_points' => fn ($q) => $q
-                        ->where('classroom_id', $classroomId)
-                        ->where('learning_objective_id', $learningObjectiveId),
-                ], 'points')
-                ->orderByDesc('total_tp_points')
-                ->orderBy('full_name')
-                ->get(['id', 'nis', 'full_name']);
+            $tpForLeaderboard = LearningObjective::find($learningObjectiveId);
+            if ($tpForLeaderboard && $user->canTeach((int) $classroomId, (int) $tpForLeaderboard->subject_id)) {
+                $leaderboard = Student::query()
+                    ->whereHas('classrooms', fn ($q) => $q->where('classrooms.id', $classroomId))
+                    ->withSum([
+                        'tpPoints as total_tp_points' => fn ($q) => $q
+                            ->where('classroom_id', $classroomId)
+                            ->where('learning_objective_id', $learningObjectiveId),
+                    ], 'points')
+                    ->orderByDesc('total_tp_points')
+                    ->orderBy('full_name')
+                    ->get(['id', 'nis', 'full_name']);
+            }
         }
 
         return Inertia::render('Academic/TpPoints/Index', [
@@ -81,16 +100,19 @@ class StudentTpPointController extends Controller
             'leaderboard' => $leaderboard,
             'summaryCounts' => $summaryCounts,
             'classrooms' => Classroom::with(['students:id,nis,full_name', 'academicYear:id,name,semester'])
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('id', $user->assignedClassroomIds()))
                 ->orderBy('grade_level')
                 ->orderBy('name')
                 ->get(['id', 'name', 'grade_level', 'academic_year_id']),
             'learningObjectives' => LearningObjective::with('subject:id,code,name')
+                ->when($user->isTeacherRole(), fn ($q) => $q->whereIn('subject_id', $user->assignedSubjectIds()))
                 ->orderBy('subject_id')
                 ->orderBy('grade_level')
                 ->orderBy('semester')
                 ->orderBy('code')
                 ->get(['id', 'subject_id', 'grade_level', 'semester', 'code', 'title']),
-            'sessions' => AssessmentSession::with(['classroom:id,name', 'subject:id,code'])
+            'sessions' => AssessmentSession::forUser($user)
+                ->with(['classroom:id,name', 'subject:id,code'])
                 ->orderByDesc('assessed_at')
                 ->limit(100)
                 ->get(['id', 'classroom_id', 'subject_id', 'learning_objective_id', 'assessment_type', 'assessed_at', 'topic']),
@@ -115,6 +137,9 @@ class StudentTpPointController extends Controller
             'reason' => ['nullable', 'string', 'max:255'],
             'awarded_at' => ['required', 'date'],
         ]);
+
+        $tp = LearningObjective::findOrFail($validated['learning_objective_id']);
+        $request->user()->authorizeTeaching((int) $validated['classroom_id'], (int) $tp->subject_id);
 
         DB::transaction(function () use ($validated) {
             $point = StudentTpPoint::create([
@@ -160,6 +185,16 @@ class StudentTpPointController extends Controller
             'awarded_at' => ['required', 'date'],
         ]);
 
+        $tpPoint->load('learningObjective:id,subject_id');
+        if ($tpPoint->learningObjective) {
+            $request->user()->authorizeTeaching(
+                (int) $tpPoint->classroom_id,
+                (int) $tpPoint->learningObjective->subject_id
+            );
+        }
+        $tp = LearningObjective::findOrFail($validated['learning_objective_id']);
+        $request->user()->authorizeTeaching((int) $validated['classroom_id'], (int) $tp->subject_id);
+
         DB::transaction(function () use ($tpPoint, $validated) {
             $oldPoints = $tpPoint->points;
 
@@ -194,8 +229,15 @@ class StudentTpPointController extends Controller
             ->with('success', 'Poin TP siswa berhasil diperbarui.');
     }
 
-    public function destroy(StudentTpPoint $tpPoint): RedirectResponse
+    public function destroy(Request $request, StudentTpPoint $tpPoint): RedirectResponse
     {
+        $tpPoint->load('learningObjective:id,subject_id');
+        if ($tpPoint->learningObjective) {
+            $request->user()->authorizeTeaching(
+                (int) $tpPoint->classroom_id,
+                (int) $tpPoint->learningObjective->subject_id
+            );
+        }
         $tpPoint->delete();
 
         return redirect()->route('academic.tp-points.index')

@@ -42,6 +42,8 @@ Route::middleware('auth')->group(function () {
             ->name('students.bulk-import');
         Route::resource('teachers', TeacherController::class)
             ->only(['index', 'store', 'update', 'destroy']);
+        Route::put('teachers/{teacher}/assignments', [TeacherController::class, 'syncAssignments'])
+            ->name('teachers.assignments.sync');
 
         Route::resource('classrooms', ClassroomController::class)
             ->only(['index', 'store', 'update', 'destroy']);
